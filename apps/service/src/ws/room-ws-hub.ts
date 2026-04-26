@@ -5,44 +5,59 @@ export type RoomSocket = {
 	close(code?: number, reason?: string): void;
 };
 
-type ConnectionMeta = {
+export type ConnectionMeta = {
 	userId: string;
 	roomId: string;
 };
 
-export class RoomWebSocketHub {
-	private readonly rooms = new Map<string, Set<RoomSocket>>();
-	private readonly connections = new Map<RoomSocket, ConnectionMeta>();
+type ConnectionRecord = {
+	socket: RoomSocket;
+	meta: ConnectionMeta;
+};
 
-	add(socket: RoomSocket, meta: ConnectionMeta) {
+export class RoomWebSocketHub {
+	private readonly rooms = new Map<string, Set<string>>();
+	private readonly connections = new Map<string, ConnectionRecord>();
+
+	add(connectionId: string, socket: RoomSocket, meta: ConnectionMeta) {
 		this.closeOtherRoomSockets(meta.userId, meta.roomId);
 
-		const roomSockets = this.rooms.get(meta.roomId) ?? new Set<RoomSocket>();
-		roomSockets.add(socket);
-		this.rooms.set(meta.roomId, roomSockets);
-		this.connections.set(socket, meta);
+		const roomConnections = this.rooms.get(meta.roomId) ?? new Set<string>();
+		roomConnections.add(connectionId);
+		this.rooms.set(meta.roomId, roomConnections);
+		this.connections.set(connectionId, { socket, meta });
 	}
 
-	remove(socket: RoomSocket) {
-		const meta = this.connections.get(socket);
+	remove(connectionId: string) {
+		const connection = this.connections.get(connectionId);
 
-		if (!meta) {
+		if (!connection) {
 			return null;
 		}
 
-		this.connections.delete(socket);
-		const roomSockets = this.rooms.get(meta.roomId);
-		roomSockets?.delete(socket);
+		this.connections.delete(connectionId);
+		const roomConnections = this.rooms.get(connection.meta.roomId);
+		roomConnections?.delete(connectionId);
 
-		if (roomSockets?.size === 0) {
-			this.rooms.delete(meta.roomId);
+		if (roomConnections?.size === 0) {
+			this.rooms.delete(connection.meta.roomId);
 		}
 
-		return meta;
+		return connection.meta;
+	}
+
+	hasUserRoomConnection(userId: string, roomId: string) {
+		for (const { meta } of this.connections.values()) {
+			if (meta.userId === userId && meta.roomId === roomId) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	async broadcastRoomState(roomState: RoomState) {
-		this.broadcast(roomState.roomId, {
+		return this.broadcast(roomState.roomId, {
 			type: "room_state",
 			payload: roomState,
 		});
@@ -50,21 +65,37 @@ export class RoomWebSocketHub {
 
 	private broadcast(roomId: string, message: unknown) {
 		const encoded = JSON.stringify(message);
-		const roomSockets = this.rooms.get(roomId);
+		const roomConnections = this.rooms.get(roomId);
+		const removed: ConnectionMeta[] = [];
 
-		if (!roomSockets) {
-			return;
+		if (!roomConnections) {
+			return removed;
 		}
 
-		for (const socket of roomSockets) {
-			socket.send(encoded);
+		for (const connectionId of roomConnections) {
+			const connection = this.connections.get(connectionId);
+			if (!connection) {
+				roomConnections.delete(connectionId);
+				continue;
+			}
+
+			try {
+				connection.socket.send(encoded);
+			} catch {
+				const meta = this.remove(connectionId);
+				if (meta) {
+					removed.push(meta);
+				}
+			}
 		}
+
+		return removed;
 	}
 
 	private closeOtherRoomSockets(userId: string, roomId: string) {
-		for (const [socket, meta] of this.connections.entries()) {
+		for (const [connectionId, { socket, meta }] of this.connections.entries()) {
 			if (meta.userId === userId && meta.roomId !== roomId) {
-				this.remove(socket);
+				this.remove(connectionId);
 				socket.close(1000, "Joined another room");
 			}
 		}

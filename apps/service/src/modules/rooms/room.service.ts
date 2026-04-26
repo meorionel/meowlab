@@ -99,6 +99,13 @@ export class RoomService {
 		};
 	}
 
+	async leaveRoom(userId: string, roomId: string) {
+		const deleted = await this.rooms.deleteMembership({ userId, roomId });
+		return {
+			previousRoomId: deleted?.roomId ?? null,
+		};
+	}
+
 	async getRoomState(roomId: string): Promise<RoomState> {
 		const roomState = await this.rooms.getRoomState(roomId);
 

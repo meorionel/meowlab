@@ -2,6 +2,7 @@ import { jwt } from "@elysiajs/jwt";
 import { Elysia } from "elysia";
 import { z } from "zod";
 import { requireAuth } from "../../shared/auth";
+import { broadcastRoomStateAndCleanup } from "../../ws/room-presence";
 import { RoomWebSocketHub } from "../../ws/room-ws-hub";
 import { RoomService } from "./room.service";
 
@@ -34,7 +35,7 @@ export function createRoomRoutes(jwtSecret: string, hub: RoomWebSocketHub) {
 					const result = await roomService.leaveCurrentRoom(auth.userId);
 
 					if (result.previousRoomId) {
-						await hub.broadcastRoomState(await roomService.getRoomState(result.previousRoomId));
+						await broadcastRoomStateAndCleanup(hub, roomService, await roomService.getRoomState(result.previousRoomId));
 					}
 
 					return { ok: true };
@@ -49,8 +50,8 @@ export function createRoomRoutes(jwtSecret: string, hub: RoomWebSocketHub) {
 
 async function broadcastChangedRooms(hub: RoomWebSocketHub, roomService: RoomService, previousRoomId: string | null, currentRoomId: string) {
 	if (previousRoomId && previousRoomId !== currentRoomId) {
-		await hub.broadcastRoomState(await roomService.getRoomState(previousRoomId));
+		await broadcastRoomStateAndCleanup(hub, roomService, await roomService.getRoomState(previousRoomId));
 	}
 
-	await hub.broadcastRoomState(await roomService.getRoomState(currentRoomId));
+	await broadcastRoomStateAndCleanup(hub, roomService, await roomService.getRoomState(currentRoomId));
 }

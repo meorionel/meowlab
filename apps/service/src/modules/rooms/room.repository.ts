@@ -50,6 +50,15 @@ export class RoomRepository {
 		return deleted ?? null;
 	}
 
+	async deleteMembership(input: { userId: string; roomId: string }): Promise<RoomMember | null> {
+		const [deleted] = await this.db
+			.delete(roomMembers)
+			.where(and(eq(roomMembers.userId, input.userId), eq(roomMembers.roomId, input.roomId)))
+			.returning();
+
+		return deleted ?? null;
+	}
+
 	async createMembership(input: { userId: string; roomId: string; x: number; y: number }): Promise<RoomMember> {
 		const [created] = await this.db.insert(roomMembers).values(input).returning();
 

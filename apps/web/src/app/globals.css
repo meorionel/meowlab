@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+:root {
+	--background: #d7f4b8;
+	--foreground: #21351d;
+}
+
+@theme inline {
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--font-sans: "Courier New", ui-monospace, monospace;
+	--font-mono: "Courier New", ui-monospace, monospace;
+	--font-pixel: "Courier New", ui-monospace, monospace;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	min-height: 100%;
+}
+
+body {
+	margin: 0;
+	background:
+		linear-gradient(90deg, rgba(71, 121, 57, 0.1) 1px, transparent 1px),
+		linear-gradient(rgba(71, 121, 57, 0.1) 1px, transparent 1px), var(--background);
+	background-size: 24px 24px;
+	color: var(--foreground);
+	font-family: "Courier New", ui-monospace, monospace;
+}
+
+button,
+input {
+	font: inherit;
+}
+
+button {
+	cursor: pointer;
+}
+
+.pixel-title {
+	font-family: "Courier New", ui-monospace, monospace;
+	font-weight: 900;
+	letter-spacing: 0;
+	text-shadow:
+		0 3px 0 #6a8d35,
+		3px 0 0 #f8ffe6;
+}
+
+.game-panel {
+	border: 3px solid #23411f;
+	background: #f7ffe8;
+	box-shadow:
+		0 6px 0 #23411f,
+		inset 0 0 0 3px rgba(255, 255, 255, 0.65);
+}
+
+.game-button {
+	border: 3px solid #23411f;
+	background: #ffd166;
+	box-shadow: 0 4px 0 #23411f;
+	color: #23411f;
+	transition:
+		transform 120ms ease,
+		box-shadow 120ms ease,
+		background 120ms ease;
+}
+
+.game-button:hover {
+	background: #ffe08f;
+	transform: translateY(-1px);
+	box-shadow: 0 5px 0 #23411f;
+}
+
+.game-button:active {
+	transform: translateY(3px);
+	box-shadow: 0 1px 0 #23411f;
+}
+
+.game-button:disabled {
+	cursor: not-allowed;
+	opacity: 0.6;
+	transform: none;
+}

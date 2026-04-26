@@ -1,0 +1,179 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { env } from "../../config/env";
+import type { RoomSocketStatus, RoomState, ServerRoomMessage } from "./types";
+
+type UseRoomSocketOptions = {
+	token: string | null;
+	roomId: string | null;
+	onRoomState: (state: RoomState) => void;
+	onAuthError?: () => void;
+};
+
+export const useRoomSocket = ({ token, roomId, onRoomState, onAuthError }: UseRoomSocketOptions) => {
+	const socketRef = useRef<WebSocket | null>(null);
+	const reconnectTimerRef = useRef<number | null>(null);
+	const didReconnectRef = useRef(false);
+	const pendingMoveRef = useRef<{ x: number; y: number } | null>(null);
+	const isRoomSocketReadyRef = useRef(false);
+	const onRoomStateRef = useRef(onRoomState);
+	const onAuthErrorRef = useRef(onAuthError);
+	const [status, setStatus] = useState<RoomSocketStatus>("disconnected");
+	const [lastError, setLastError] = useState<string | null>(null);
+
+	useEffect(() => {
+		onRoomStateRef.current = onRoomState;
+	}, [onRoomState]);
+
+	useEffect(() => {
+		onAuthErrorRef.current = onAuthError;
+	}, [onAuthError]);
+
+	useEffect(() => {
+		if (!token || !roomId) {
+			pendingMoveRef.current = null;
+			return;
+		}
+
+		let closedByEffect = false;
+
+		const clearReconnectTimer = () => {
+			if (reconnectTimerRef.current !== null) {
+				window.clearTimeout(reconnectTimerRef.current);
+				reconnectTimerRef.current = null;
+			}
+		};
+
+		const connect = () => {
+			clearReconnectTimer();
+			setStatus("connecting");
+			setLastError(null);
+
+			const url = new URL("/ws/room", env.wsBaseUrl);
+			url.searchParams.set("token", token);
+			url.searchParams.set("roomId", roomId);
+
+			const socket = new WebSocket(url.toString());
+			socketRef.current = socket;
+			isRoomSocketReadyRef.current = false;
+
+			socket.onopen = () => {
+				didReconnectRef.current = false;
+			};
+
+			socket.onmessage = (event) => {
+				try {
+					const message = JSON.parse(String(event.data)) as ServerRoomMessage;
+
+					if (message.type === "room_state") {
+						isRoomSocketReadyRef.current = true;
+						setStatus("connected");
+						onRoomStateRef.current(message.payload);
+						flushPendingMove(socket, pendingMoveRef, setLastError);
+						return;
+					}
+
+					if (message.type === "error") {
+						const errorMessage = message.payload?.message ?? "WebSocket error";
+						setLastError(errorMessage);
+
+						const normalizedError = errorMessage.toLowerCase();
+						if (normalizedError.includes("token") || normalizedError.includes("unauthorized")) {
+							onAuthErrorRef.current?.();
+						}
+					}
+				} catch {
+					setLastError("Invalid WebSocket message");
+				}
+			};
+
+			socket.onerror = () => {
+				setLastError("WebSocket connection error");
+			};
+
+			socket.onclose = () => {
+				if (socketRef.current === socket) {
+					socketRef.current = null;
+				}
+				isRoomSocketReadyRef.current = false;
+				setStatus("disconnected");
+
+				if (!closedByEffect && !didReconnectRef.current) {
+					didReconnectRef.current = true;
+					reconnectTimerRef.current = window.setTimeout(connect, 1200);
+				}
+			};
+		};
+
+		connect();
+
+		return () => {
+			closedByEffect = true;
+			clearReconnectTimer();
+			didReconnectRef.current = false;
+			socketRef.current?.close();
+			socketRef.current = null;
+			isRoomSocketReadyRef.current = false;
+		};
+	}, [roomId, token]);
+
+	const sendCatMove = useCallback((x: number, y: number) => {
+		const socket = socketRef.current;
+		const nextMove = {
+			x: Math.round(x),
+			y: Math.round(y),
+		};
+
+		pendingMoveRef.current = nextMove;
+
+		if (!socket || socket.readyState !== WebSocket.OPEN || !isRoomSocketReadyRef.current) {
+			return false;
+		}
+
+		try {
+			sendMove(socket, nextMove);
+			pendingMoveRef.current = null;
+		} catch {
+			setLastError("WebSocket send failed");
+			socket.close();
+			return false;
+		}
+
+		return true;
+	}, []);
+
+	return {
+		status,
+		lastError,
+		sendCatMove,
+	};
+};
+
+function sendMove(socket: WebSocket, position: { x: number; y: number }) {
+	socket.send(
+		JSON.stringify({
+			type: "cat_move",
+			payload: position,
+		}),
+	);
+}
+
+function flushPendingMove(
+	socket: WebSocket,
+	pendingMoveRef: MutableRefObject<{ x: number; y: number } | null>,
+	setLastError: Dispatch<SetStateAction<string | null>>,
+) {
+	const pendingMove = pendingMoveRef.current;
+	if (!pendingMove || socket.readyState !== WebSocket.OPEN) {
+		return;
+	}
+
+	try {
+		sendMove(socket, pendingMove);
+		pendingMoveRef.current = null;
+	} catch {
+		setLastError("WebSocket send failed");
+		socket.close();
+	}
+}

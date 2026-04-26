@@ -6,7 +6,8 @@
 	],
 	"scripts": {
 		"prettier": "bunx prettier . --write",
-		"service:dev": "PORT=3000 bun --filter service dev"
+		"service:dev": "PORT=3000 bun --filter service dev",
+		"web:dev": "PORT=3001 bun --filter web dev"
 	},
 	"devDependencies": {
 		"@types/bun": "latest"

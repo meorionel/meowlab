@@ -4,6 +4,7 @@ import { z } from "zod";
 import { RoomService } from "../modules/rooms/room.service";
 import { verifyToken } from "../shared/auth";
 import { AppError } from "../shared/errors";
+import { broadcastRoomStateAndCleanup, leaveRoomAndBroadcast } from "./room-presence";
 import { RoomWebSocketHub } from "./room-ws-hub";
 
 const wsQuerySchema = z.object({
@@ -26,7 +27,10 @@ type WsMeta = {
 	roomId: string;
 };
 
-const wsMeta = new WeakMap<object, WsMeta>();
+type RoomWsData = {
+	roomConnectionId?: string;
+	roomMeta?: WsMeta;
+};
 
 export function createRoomWs(jwtSecret: string, hub: RoomWebSocketHub) {
 	const roomService = new RoomService();
@@ -37,31 +41,30 @@ export function createRoomWs(jwtSecret: string, hub: RoomWebSocketHub) {
 				const query = wsQuerySchema.parse(ws.data.query);
 				const auth = await verifyToken(ws.data.jwt, query.token);
 				const result = await roomService.joinRoom(auth.userId, query.roomId);
+				const connectionId = crypto.randomUUID();
+				const meta = {
+					userId: auth.userId,
+					roomId: result.roomState.roomId,
+				};
 
-				wsMeta.set(ws, {
-					userId: auth.userId,
-					roomId: result.roomState.roomId,
-				});
-				hub.add(ws, {
-					userId: auth.userId,
-					roomId: result.roomState.roomId,
-				});
+				setRoomWsData(ws, { roomConnectionId: connectionId, roomMeta: meta });
+				hub.add(connectionId, ws, meta);
 
 				if (result.previousRoomId && result.previousRoomId !== result.roomState.roomId) {
-					await hub.broadcastRoomState(await roomService.getRoomState(result.previousRoomId));
+					await broadcastRoomStateAndCleanup(hub, roomService, await roomService.getRoomState(result.previousRoomId));
 				}
 
-				await hub.broadcastRoomState(result.roomState);
+				await broadcastRoomStateAndCleanup(hub, roomService, result.roomState);
 			} catch (error) {
 				closeWithError(ws, error);
 			}
 		},
 		async message(ws, rawMessage) {
 			try {
-				const meta = wsMeta.get(ws);
+				const meta = getRoomWsData(ws).roomMeta;
 
 				if (!meta) {
-					throw new AppError(401, "UNAUTHORIZED", "WebSocket is not joined");
+					return;
 				}
 
 				const message = clientMessageSchema.parse(parseWsMessage(rawMessage));
@@ -74,35 +77,80 @@ export function createRoomWs(jwtSecret: string, hub: RoomWebSocketHub) {
 						y: message.payload.y,
 					});
 
-					await hub.broadcastRoomState(roomState);
+					await broadcastRoomStateAndCleanup(hub, roomService, roomState);
 				}
 			} catch (error) {
-				closeWithError(ws, error);
+				handleMessageError(ws, error);
 			}
 		},
-		close(ws) {
-			wsMeta.delete(ws);
-			hub.remove(ws);
+		async close(ws) {
+			const data = getRoomWsData(ws);
+			clearRoomWsData(ws);
+
+			const removedMeta = (data.roomConnectionId ? hub.remove(data.roomConnectionId) : null) ?? data.roomMeta;
+			if (!removedMeta || hub.hasUserRoomConnection(removedMeta.userId, removedMeta.roomId)) {
+				return;
+			}
+
+			await leaveRoomAndBroadcast(hub, roomService, removedMeta);
 		},
 	});
 }
 
+function getRoomWsData(ws: { data: unknown }): RoomWsData {
+	return ws.data as RoomWsData;
+}
+
+function setRoomWsData(ws: { data: unknown }, data: Required<RoomWsData>) {
+	Object.assign(ws.data as RoomWsData, data);
+}
+
+function clearRoomWsData(ws: { data: unknown }) {
+	const data = getRoomWsData(ws);
+	delete data.roomConnectionId;
+	delete data.roomMeta;
+}
+
 function parseWsMessage(rawMessage: unknown) {
 	if (typeof rawMessage !== "string") {
+		if (rawMessage instanceof ArrayBuffer) {
+			return JSON.parse(new TextDecoder().decode(rawMessage));
+		}
+
+		if (ArrayBuffer.isView(rawMessage)) {
+			return JSON.parse(new TextDecoder().decode(rawMessage as Uint8Array<ArrayBuffer>));
+		}
+
 		return rawMessage;
 	}
 
 	return JSON.parse(rawMessage);
 }
 
+function handleMessageError(ws: { send(data: string): unknown; close(): void }, error: unknown) {
+	sendError(ws, error);
+
+	if (error instanceof AppError && (error.statusCode === 401 || error.statusCode === 404)) {
+		ws.close();
+	}
+}
+
 function closeWithError(ws: { send(data: string): unknown; close(): void }, error: unknown) {
+	sendError(ws, error);
+	ws.close();
+}
+
+function sendError(ws: { send(data: string): unknown }, error: unknown) {
 	const message = error instanceof Error ? error.message : "Unexpected WebSocket error";
 
-	ws.send(
-		JSON.stringify({
-			type: "error",
-			payload: { message },
-		}),
-	);
-	ws.close();
+	try {
+		ws.send(
+			JSON.stringify({
+				type: "error",
+				payload: { message },
+			}),
+		);
+	} catch {
+		// The socket is already gone; the close handler will finish cleanup if needed.
+	}
 }
