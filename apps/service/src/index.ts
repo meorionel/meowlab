@@ -1,3 +1,4 @@
+import { cors } from "@elysiajs/cors";
 import { Elysia } from "elysia";
 import { env } from "./config/env";
 import { pool } from "./db/client";
@@ -11,6 +12,14 @@ import { createRoomWs } from "./ws/room.ws";
 const hub = new RoomWebSocketHub();
 
 const app = new Elysia()
+	.use(
+		cors({
+			origin: env.CORS_ORIGINS,
+			credentials: env.CORS_CREDENTIALS,
+			allowedHeaders: ["Content-Type", "Authorization"],
+			methods: ["GET", "POST", "OPTIONS"],
+		}),
+	)
 	.onError(({ error, set }) => {
 		const httpError = toHttpError(error);
 		set.status = httpError.statusCode;
