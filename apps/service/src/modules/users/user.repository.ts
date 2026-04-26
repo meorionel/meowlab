@@ -1,0 +1,76 @@
+import { eq } from "drizzle-orm";
+import type { DbClient } from "../../db/client";
+import { cats, rooms, users, type Cat, type Room, type User } from "../../db/schema";
+
+export class UserRepository {
+	constructor(private readonly db: DbClient) {}
+
+	async findById(userId: string): Promise<User | null> {
+		const [user] = await this.db.select().from(users).where(eq(users.id, userId)).limit(1);
+
+		return user ?? null;
+	}
+
+	async findByUsername(username: string): Promise<User | null> {
+		const [user] = await this.db.select().from(users).where(eq(users.username, username)).limit(1);
+
+		return user ?? null;
+	}
+
+	async createIfMissing(username: string): Promise<User> {
+		const existing = await this.findByUsername(username);
+
+		if (existing) {
+			return existing;
+		}
+
+		const [created] = await this.db.insert(users).values({ username }).onConflictDoNothing({ target: users.username }).returning();
+
+		return created ?? (await this.findByUsername(username))!;
+	}
+
+	async findCatByUserId(userId: string): Promise<Cat | null> {
+		const [cat] = await this.db.select().from(cats).where(eq(cats.userId, userId)).limit(1);
+
+		return cat ?? null;
+	}
+
+	async createCatIfMissing(user: Pick<User, "id" | "username">): Promise<Cat> {
+		const existing = await this.findCatByUserId(user.id);
+
+		if (existing) {
+			return existing;
+		}
+
+		const [created] = await this.db
+			.insert(cats)
+			.values({
+				userId: user.id,
+				name: user.username,
+				mood: "calm",
+				affection: 0,
+			})
+			.onConflictDoNothing({ target: cats.userId })
+			.returning();
+
+		return created ?? (await this.findCatByUserId(user.id))!;
+	}
+
+	async findOwnedRoom(userId: string): Promise<Room | null> {
+		const [room] = await this.db.select().from(rooms).where(eq(rooms.ownerUserId, userId)).limit(1);
+
+		return room ?? null;
+	}
+
+	async createOwnedRoomIfMissing(userId: string): Promise<Room> {
+		const existing = await this.findOwnedRoom(userId);
+
+		if (existing) {
+			return existing;
+		}
+
+		const [created] = await this.db.insert(rooms).values({ ownerUserId: userId }).onConflictDoNothing({ target: rooms.ownerUserId }).returning();
+
+		return created ?? (await this.findOwnedRoom(userId))!;
+	}
+}
