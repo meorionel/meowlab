@@ -8,7 +8,7 @@ import type { JoinRoomResult, LeaveRoomResult, RoomState } from "./room.types";
 const MAX_ROOM_MEMBERS = 20;
 
 export type MeResult = {
-	user: Pick<User, "id" | "username">;
+	user: Pick<User, "id" | "email" | "username">;
 	cat: Cat;
 	room: Pick<Room, "id" | "ownerUserId">;
 };
@@ -31,7 +31,7 @@ export class RoomService {
 			const ownedRoom = await this.users.createOwnedRoomIfMissing(user.id);
 			await this.joinRoom(user.id, ownedRoom.id);
 			return {
-				user: { id: user.id, username: user.username },
+				user: { id: user.id, email: user.email, username: user.username },
 				cat,
 				room: { id: ownedRoom.id, ownerUserId: ownedRoom.ownerUserId },
 			};
@@ -44,7 +44,7 @@ export class RoomService {
 		}
 
 		return {
-			user: { id: user.id, username: user.username },
+			user: { id: user.id, email: user.email, username: user.username },
 			cat,
 			room: { id: currentRoom.id, ownerUserId: currentRoom.ownerUserId },
 		};

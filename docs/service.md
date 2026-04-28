@@ -1,6 +1,6 @@
 # Meowlab Service API
 
-本文档描述 `apps/service` 第一阶段后端接口。当前阶段只包含登录、个人猫、房间进入/离开、房间状态查询、WebSocket 实时同步。
+本文档描述 `apps/service` 第一阶段后端接口。当前阶段包含注册、密码登录、个人猫、房间进入/离开、房间状态查询、WebSocket 实时同步。
 
 ## 基础信息
 
@@ -53,13 +53,13 @@ GET /health
 
 ```json
 {
-  "ok": true
+	"ok": true
 }
 ```
 
 ## 鉴权
 
-除 `POST /auth/login` 和 `GET /health` 外，REST API 都需要 JWT。
+除 `POST /auth/register`、`POST /auth/login` 和 `GET /health` 外，REST API 都需要 JWT。
 
 请求头：
 
@@ -79,8 +79,9 @@ WebSocket 通过 query 参数传 token：
 
 ```ts
 type User = {
-  id: string;
-  username: string;
+	id: string;
+	email: string;
+	username: string;
 };
 ```
 
@@ -88,13 +89,13 @@ type User = {
 
 ```ts
 type Cat = {
-  id: string;
-  userId: string;
-  name: string;
-  mood: string;
-  affection: number;
-  createdAt: string;
-  updatedAt: string;
+	id: string;
+	userId: string;
+	name: string;
+	mood: string;
+	affection: number;
+	createdAt: string;
+	updatedAt: string;
 };
 ```
 
@@ -102,8 +103,8 @@ type Cat = {
 
 ```ts
 type Room = {
-  id: string;
-  ownerUserId: string;
+	id: string;
+	ownerUserId: string;
 };
 ```
 
@@ -111,33 +112,81 @@ type Room = {
 
 ```ts
 type RoomState = {
-  roomId: string;
-  ownerUserId: string;
-  members: Array<{
-    userId: string;
-    username: string;
-    cat: {
-      id: string;
-      name: string;
-      mood: string;
-      affection: number;
-    };
-    position: {
-      x: number;
-      y: number;
-    };
-  }>;
+	roomId: string;
+	ownerUserId: string;
+	members: Array<{
+		userId: string;
+		username: string;
+		cat: {
+			id: string;
+			name: string;
+			mood: string;
+			affection: number;
+		};
+		position: {
+			x: number;
+			y: number;
+		};
+	}>;
 };
 ```
 
 说明：
 
-- 猫名第一阶段使用用户名作为默认值。
+- 注册时的 `nickname` 会保存为猫名。
 - 房间最多 20 人。
 - 每个用户同一时间只能在一个房间中。
 - 加入新房间时，服务端会先移除旧房间成员关系。
 
 ## REST API
+
+### 注册
+
+```http
+POST /auth/register
+Content-Type: application/json
+```
+
+请求体：
+
+```json
+{
+	"email": "alice@example.com",
+	"password": "password123",
+	"username": "alice",
+	"nickname": "Mochi"
+}
+```
+
+规则：
+
+- `email` 会被 `trim` 并转为小写，必须是合法邮箱，最长 254。
+- `password` 长度范围：8 到 128。
+- `username` 会被 `trim`，长度范围：1 到 64，必须唯一。
+- `nickname` 会被 `trim`，长度范围：1 到 64，并保存为小猫名字。
+- 注册只创建用户和小猫，不自动登录，不创建个人房间。
+- 旧的 username-only 自动建号登录已废弃。
+
+响应：
+
+```json
+{
+	"user": {
+		"id": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
+		"email": "alice@example.com",
+		"username": "alice"
+	},
+	"cat": {
+		"id": "2b625d2e-9cce-41ca-b535-0df1c3d7150c",
+		"userId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
+		"name": "Mochi",
+		"mood": "calm",
+		"affection": 0,
+		"createdAt": "2026-04-26T08:00:00.000Z",
+		"updatedAt": "2026-04-26T08:00:00.000Z"
+	}
+}
+```
 
 ### 登录
 
@@ -150,16 +199,16 @@ Content-Type: application/json
 
 ```json
 {
-  "username": "alice"
+	"identifier": "alice@example.com",
+	"password": "password123"
 }
 ```
 
 规则：
 
-- `username` 会被 `trim`。
-- 长度范围：1 到 64。
-- 用户不存在时自动创建。
-- 用户创建后自动创建猫。
+- `identifier` 会被 `trim`，支持邮箱或用户名。
+- `password` 长度范围：8 到 128。
+- 用户不存在或密码错误时统一返回 `401 UNAUTHORIZED`。
 - 用户登录后如果没有个人房间，会自动创建个人房间。
 - 用户登录后如果当前不在任何房间，会自动进入自己的房间。
 
@@ -167,24 +216,25 @@ Content-Type: application/json
 
 ```json
 {
-  "token": "jwt-token",
-  "user": {
-    "id": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
-    "username": "alice"
-  },
-  "cat": {
-    "id": "2b625d2e-9cce-41ca-b535-0df1c3d7150c",
-    "userId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
-    "name": "alice",
-    "mood": "calm",
-    "affection": 0,
-    "createdAt": "2026-04-26T08:00:00.000Z",
-    "updatedAt": "2026-04-26T08:00:00.000Z"
-  },
-  "room": {
-    "id": "0a6d8f96-8189-4f17-aa99-7f736433f7be",
-    "ownerUserId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189"
-  }
+	"token": "jwt-token",
+	"user": {
+		"id": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
+		"email": "alice@example.com",
+		"username": "alice"
+	},
+	"cat": {
+		"id": "2b625d2e-9cce-41ca-b535-0df1c3d7150c",
+		"userId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
+		"name": "Mochi",
+		"mood": "calm",
+		"affection": 0,
+		"createdAt": "2026-04-26T08:00:00.000Z",
+		"updatedAt": "2026-04-26T08:00:00.000Z"
+	},
+	"room": {
+		"id": "0a6d8f96-8189-4f17-aa99-7f736433f7be",
+		"ownerUserId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189"
+	}
 }
 ```
 
@@ -199,23 +249,24 @@ Authorization: Bearer <token>
 
 ```json
 {
-  "user": {
-    "id": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
-    "username": "alice"
-  },
-  "cat": {
-    "id": "2b625d2e-9cce-41ca-b535-0df1c3d7150c",
-    "userId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
-    "name": "alice",
-    "mood": "calm",
-    "affection": 0,
-    "createdAt": "2026-04-26T08:00:00.000Z",
-    "updatedAt": "2026-04-26T08:00:00.000Z"
-  },
-  "room": {
-    "id": "0a6d8f96-8189-4f17-aa99-7f736433f7be",
-    "ownerUserId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189"
-  }
+	"user": {
+		"id": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
+		"email": "alice@example.com",
+		"username": "alice"
+	},
+	"cat": {
+		"id": "2b625d2e-9cce-41ca-b535-0df1c3d7150c",
+		"userId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
+		"name": "Mochi",
+		"mood": "calm",
+		"affection": 0,
+		"createdAt": "2026-04-26T08:00:00.000Z",
+		"updatedAt": "2026-04-26T08:00:00.000Z"
+	},
+	"room": {
+		"id": "0a6d8f96-8189-4f17-aa99-7f736433f7be",
+		"ownerUserId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189"
+	}
 }
 ```
 
@@ -243,24 +294,24 @@ roomId: uuid
 
 ```json
 {
-  "roomId": "0a6d8f96-8189-4f17-aa99-7f736433f7be",
-  "ownerUserId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
-  "members": [
-    {
-      "userId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
-      "username": "alice",
-      "cat": {
-        "id": "2b625d2e-9cce-41ca-b535-0df1c3d7150c",
-        "name": "alice",
-        "mood": "calm",
-        "affection": 0
-      },
-      "position": {
-        "x": 128,
-        "y": 240
-      }
-    }
-  ]
+	"roomId": "0a6d8f96-8189-4f17-aa99-7f736433f7be",
+	"ownerUserId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
+	"members": [
+		{
+			"userId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
+			"username": "alice",
+			"cat": {
+				"id": "2b625d2e-9cce-41ca-b535-0df1c3d7150c",
+				"name": "Mochi",
+				"mood": "calm",
+				"affection": 0
+			},
+			"position": {
+				"x": 128,
+				"y": 240
+			}
+		}
+	]
 }
 ```
 
@@ -281,7 +332,7 @@ Authorization: Bearer <token>
 
 ```json
 {
-  "ok": true
+	"ok": true
 }
 ```
 
@@ -302,9 +353,9 @@ roomId: uuid
 
 ```json
 {
-  "roomId": "0a6d8f96-8189-4f17-aa99-7f736433f7be",
-  "ownerUserId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
-  "members": []
+	"roomId": "0a6d8f96-8189-4f17-aa99-7f736433f7be",
+	"ownerUserId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
+	"members": []
 }
 ```
 
@@ -331,27 +382,27 @@ GET /ws/room?token=<token>&roomId=<roomId>
 
 ```json
 {
-  "type": "room_state",
-  "payload": {
-    "roomId": "0a6d8f96-8189-4f17-aa99-7f736433f7be",
-    "ownerUserId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
-    "members": [
-      {
-        "userId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
-        "username": "alice",
-        "cat": {
-          "id": "2b625d2e-9cce-41ca-b535-0df1c3d7150c",
-          "name": "alice",
-          "mood": "calm",
-          "affection": 0
-        },
-        "position": {
-          "x": 128,
-          "y": 240
-        }
-      }
-    ]
-  }
+	"type": "room_state",
+	"payload": {
+		"roomId": "0a6d8f96-8189-4f17-aa99-7f736433f7be",
+		"ownerUserId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
+		"members": [
+			{
+				"userId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
+				"username": "alice",
+				"cat": {
+					"id": "2b625d2e-9cce-41ca-b535-0df1c3d7150c",
+					"name": "Mochi",
+					"mood": "calm",
+					"affection": 0
+				},
+				"position": {
+					"x": 128,
+					"y": 240
+				}
+			}
+		]
+	}
 }
 ```
 
@@ -361,10 +412,10 @@ GET /ws/room?token=<token>&roomId=<roomId>
 
 ```json
 {
-  "type": "error",
-  "payload": {
-    "message": "Invalid token"
-  }
+	"type": "error",
+	"payload": {
+		"message": "Invalid token"
+	}
 }
 ```
 
@@ -374,11 +425,11 @@ GET /ws/room?token=<token>&roomId=<roomId>
 
 ```json
 {
-  "type": "cat_move",
-  "payload": {
-    "x": 100,
-    "y": 200
-  }
+	"type": "cat_move",
+	"payload": {
+		"x": 100,
+		"y": 200
+	}
 }
 ```
 
@@ -399,10 +450,10 @@ REST API 错误响应格式：
 
 ```json
 {
-  "error": {
-    "code": "BAD_REQUEST",
-    "message": "Invalid request"
-  }
+	"error": {
+		"code": "BAD_REQUEST",
+		"message": "Invalid request"
+	}
 }
 ```
 
@@ -410,29 +461,31 @@ Zod 校验错误会附带 `issues`：
 
 ```json
 {
-  "error": {
-    "code": "BAD_REQUEST",
-    "message": "Invalid request",
-    "issues": []
-  }
+	"error": {
+		"code": "BAD_REQUEST",
+		"message": "Invalid request",
+		"issues": []
+	}
 }
 ```
 
 常见错误码：
 
-| HTTP | code | 场景 |
-| --- | --- | --- |
-| 400 | `BAD_REQUEST` | 请求参数不合法 |
-| 401 | `UNAUTHORIZED` | 缺少 token、token 无效 |
-| 403 | `FORBIDDEN` | 已保留，当前阶段较少使用 |
-| 404 | `NOT_FOUND` | 用户或房间不存在 |
-| 409 | `ROOM_FULL` | 房间人数已达到 20 |
-| 500 | `INTERNAL_ERROR` | 服务端未知错误 |
+| HTTP | code             | 场景                     |
+| ---- | ---------------- | ------------------------ |
+| 400  | `BAD_REQUEST`    | 请求参数不合法           |
+| 401  | `UNAUTHORIZED`   | 缺少 token、token 无效   |
+| 403  | `FORBIDDEN`      | 已保留，当前阶段较少使用 |
+| 404  | `NOT_FOUND`      | 用户或房间不存在         |
+| 409  | `CONFLICT`       | 注册邮箱或用户名已存在   |
+| 409  | `ROOM_FULL`      | 房间人数已达到 20        |
+| 500  | `INTERNAL_ERROR` | 服务端未知错误           |
 
 ## 前端接入流程建议
 
-1. 调用 `POST /auth/login` 获取 `token`、`user`、`cat`、`room`。
-2. 用 `room.id` 连接 `/ws/room?token=<token>&roomId=<room.id>`。
-3. 收到 `room_state` 后渲染 `members` 中所有猫。
-4. 用户移动猫时发送 `cat_move`。
-5. 通过 `POST /rooms/:roomId/join` 或重新连接 WebSocket 进入其他房间。
+1. 调用 `POST /auth/register` 创建账号和小猫。
+2. 调用 `POST /auth/login` 获取 `token`、`user`、`cat`、`room`。
+3. 用 `room.id` 连接 `/ws/room?token=<token>&roomId=<room.id>`。
+4. 收到 `room_state` 后渲染 `members` 中所有猫。
+5. 用户移动猫时发送 `cat_move`。
+6. 通过 `POST /rooms/:roomId/join` 或重新连接 WebSocket 进入其他房间。

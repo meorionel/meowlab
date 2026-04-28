@@ -10,7 +10,7 @@ src/
   db/              Drizzle schema 与 PostgreSQL 连接
   infra/           Redis 等基础设施客户端
   modules/
-    auth/          登录路由与登录服务
+    auth/          注册/登录路由与认证服务
     rooms/         房间路由、业务服务、仓储、类型
     users/         用户/猫/个人房间仓储
   shared/          鉴权与错误处理
@@ -84,11 +84,25 @@ bun run dev
 
 ```json
 {
-	"username": "alice"
+	"identifier": "alice@example.com",
+	"password": "password123"
 }
 ```
 
-返回 JWT、用户、猫、当前房间。用户不存在时会自动创建，同时自动创建猫和个人房间；如果用户当前不在任何房间，会自动进入自己的房间。
+返回 JWT、用户、猫、当前房间。用户必须先注册；旧的 username-only 自动建号登录已废弃。登录 identifier 支持邮箱或用户名，登录后如果用户没有个人房间，会自动创建个人房间；如果用户当前不在任何房间，会自动进入自己的房间。
+
+`POST /auth/register`
+
+```json
+{
+	"email": "alice@example.com",
+	"password": "password123",
+	"username": "alice",
+	"nickname": "Mochi"
+}
+```
+
+创建用户和小猫，`nickname` 会保存为小猫名字。注册只创建账号和小猫，不自动登录、不创建个人房间；邮箱或用户名重复时返回 `409 CONFLICT`。
 
 需要鉴权的接口使用：
 

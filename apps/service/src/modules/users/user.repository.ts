@@ -1,12 +1,29 @@
-import { eq } from "drizzle-orm";
+import { eq, or } from "drizzle-orm";
 import type { DbClient } from "../../db/client";
 import { cats, rooms, users, type Cat, type Room, type User } from "../../db/schema";
+
+export type CreateUserWithCatInput = {
+	email: string;
+	username: string;
+	passwordHash: string;
+	catName: string;
+};
 
 export class UserRepository {
 	constructor(private readonly db: DbClient) {}
 
+	withClient(db: DbClient) {
+		return new UserRepository(db);
+	}
+
 	async findById(userId: string): Promise<User | null> {
 		const [user] = await this.db.select().from(users).where(eq(users.id, userId)).limit(1);
+
+		return user ?? null;
+	}
+
+	async findByEmail(email: string): Promise<User | null> {
+		const [user] = await this.db.select().from(users).where(eq(users.email, email)).limit(1);
 
 		return user ?? null;
 	}
@@ -17,16 +34,40 @@ export class UserRepository {
 		return user ?? null;
 	}
 
-	async createIfMissing(username: string): Promise<User> {
-		const existing = await this.findByUsername(username);
+	async findByIdentifier(identifier: string): Promise<User | null> {
+		const [user] = await this.db
+			.select()
+			.from(users)
+			.where(or(eq(users.email, identifier.toLowerCase()), eq(users.username, identifier)))
+			.limit(1);
 
-		if (existing) {
-			return existing;
-		}
+		return user ?? null;
+	}
 
-		const [created] = await this.db.insert(users).values({ username }).onConflictDoNothing({ target: users.username }).returning();
+	async createUserWithCat(input: CreateUserWithCatInput): Promise<{ user: User; cat: Cat }> {
+		const [user] = await this.db
+			.insert(users)
+			.values({
+				email: input.email,
+				username: input.username,
+				passwordHash: input.passwordHash,
+			})
+			.returning();
 
-		return created ?? (await this.findByUsername(username))!;
+		const [cat] = await this.db
+			.insert(cats)
+			.values({
+				userId: user!.id,
+				name: input.catName,
+				mood: "calm",
+				affection: 0,
+			})
+			.returning();
+
+		return {
+			user: user!,
+			cat: cat!,
+		};
 	}
 
 	async findCatByUserId(userId: string): Promise<Cat | null> {
