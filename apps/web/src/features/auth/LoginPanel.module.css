@@ -117,7 +117,7 @@
 }
 
 .arrowButton:disabled {
-	cursor: not-allowed;
+	cursor: var(--game-cursor), not-allowed;
 	filter: saturate(0.7);
 	opacity: 0.72;
 }

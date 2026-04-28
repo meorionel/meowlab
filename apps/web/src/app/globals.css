@@ -4,6 +4,8 @@
 :root {
 	--background: #d7f4b8;
 	--foreground: #21351d;
+	--game-cursor: url("/game/ui/cursor/Arrow Mouse.png") 0 0;
+	--game-cursor-interactive: url("/game/ui/cursor/Catpaw pointing.png") 0 0;
 }
 
 @theme inline {
@@ -30,6 +32,7 @@ body {
 		linear-gradient(rgba(71, 121, 57, 0.1) 1px, transparent 1px), var(--background);
 	background-size: 24px 24px;
 	color: var(--foreground);
+	cursor: var(--game-cursor), auto;
 	font-family: "BoutiqueBitmap9x9 1.6 R", "Courier New", ui-monospace, monospace;
 }
 
@@ -43,8 +46,11 @@ canvas {
 	image-rendering: pixelated;
 }
 
-button {
-	cursor: pointer;
+button,
+a,
+[role="button"],
+.cursor-pointer {
+	cursor: var(--game-cursor-interactive), pointer;
 }
 
 .pixel-title {
@@ -88,7 +94,11 @@ button {
 }
 
 .game-button:disabled {
-	cursor: not-allowed;
+	cursor: var(--game-cursor), not-allowed;
 	opacity: 0.6;
 	transform: none;
+}
+
+.cursor-default {
+	cursor: var(--game-cursor), auto;
 }

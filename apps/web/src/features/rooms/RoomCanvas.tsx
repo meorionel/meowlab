@@ -55,6 +55,7 @@ const CAT_PADDING_BOTTOM = 34;
 const PIXEL_FONT_FAMILY = "BoutiqueBitmap9x9 1.6 R";
 const IDLE_FRAME_MS = 420;
 const WALK_FRAME_MS = 180;
+const CAT_CURSOR = 'url("/game/ui/cursor/Catpaw.png") 0 0, pointer';
 const CAT_DIRECTION_ROWS: Record<CatDirection, number> = {
 	south: 0,
 	north: 1,
@@ -452,7 +453,7 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 
 			if (isOwnCat) {
 				cat.eventMode = "static";
-				cat.cursor = "pointer";
+				cat.cursor = CAT_CURSOR;
 			}
 
 			catLayer.addChild(cat);
