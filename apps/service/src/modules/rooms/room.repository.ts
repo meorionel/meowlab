@@ -1,7 +1,7 @@
-import { and, count, eq } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import type { DbClient } from "../../db/client";
 import { cats, roomMembers, rooms, users, type Room, type RoomMember } from "../../db/schema";
-import type { RoomState } from "./room.types";
+import type { RoomListItem, RoomState } from "./room.types";
 
 export class RoomRepository {
 	constructor(private readonly db: DbClient) {}
@@ -73,6 +73,26 @@ export class RoomRepository {
 			.returning();
 
 		return updated ?? null;
+	}
+
+	async listRooms(viewerUserId: string): Promise<RoomListItem[]> {
+		const rows = await this.db
+			.select({
+				id: rooms.id,
+				ownerUserId: rooms.ownerUserId,
+				ownerUsername: users.username,
+				memberCount: count(roomMembers.id),
+			})
+			.from(rooms)
+			.innerJoin(users, eq(rooms.ownerUserId, users.id))
+			.leftJoin(roomMembers, eq(roomMembers.roomId, rooms.id))
+			.groupBy(rooms.id, rooms.ownerUserId, rooms.createdAt, users.username)
+			.orderBy(desc(rooms.createdAt));
+
+		return rows.map((row) => ({
+			...row,
+			isOwner: row.ownerUserId === viewerUserId,
+		}));
 	}
 
 	async getRoomState(roomId: string): Promise<RoomState | null> {

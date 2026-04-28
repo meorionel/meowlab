@@ -21,6 +21,10 @@ export function createRoomRoutes(jwtSecret: string, hub: RoomWebSocketHub) {
 		})
 		.group("/rooms", (app) =>
 			app
+				.get("/", async ({ headers, jwt }) => {
+					const auth = await requireAuth(headers, jwt);
+					return roomService.listRooms(auth.userId);
+				})
 				.post("/:roomId/join", async ({ headers, jwt, params }) => {
 					const auth = await requireAuth(headers, jwt);
 					const { roomId } = roomIdParamsSchema.parse(params);

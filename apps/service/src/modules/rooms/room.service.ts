@@ -106,6 +106,10 @@ export class RoomService {
 		};
 	}
 
+	async listRooms(userId: string) {
+		return this.rooms.listRooms(userId);
+	}
+
 	async getRoomState(roomId: string): Promise<RoomState> {
 		const roomState = await this.rooms.getRoomState(roomId);
 

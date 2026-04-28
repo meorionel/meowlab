@@ -19,6 +19,14 @@ export type RoomState = {
 	members: RoomStateMember[];
 };
 
+export type RoomListItem = {
+	id: string;
+	ownerUserId: string;
+	ownerUsername: string;
+	memberCount: number;
+	isOwner: boolean;
+};
+
 export type JoinRoomResult = {
 	previousRoomId: string | null;
 	roomState: RoomState;

@@ -1,16 +1,17 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "../../shared/api/http";
 import { authStorage } from "../../shared/storage/authStorage";
-import type { Cat, Room, User } from "../../shared/types/api";
+import type { Room, User } from "../../shared/types/api";
 import { getMe, login } from "../auth/api";
 import { LoginPanel } from "../auth/LoginPanel";
-import { getRoom, joinRoom } from "./api";
+import { getRoom, joinRoom, listRooms } from "./api";
 import { RoomCanvas } from "./RoomCanvas";
+import styles from "./RoomPage.module.css";
 import { RoomToolbar } from "./RoomToolbar";
-import type { RoomState } from "./types";
+import type { RoomListItem, RoomState } from "./types";
 import { useRoomSocket } from "./useRoomSocket";
 
 const getErrorMessage = (error: unknown, fallback: string) => {
@@ -28,29 +29,30 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 export const RoomPage = () => {
 	const [token, setToken] = useState<string | null>(null);
 	const [currentUser, setCurrentUser] = useState<User | null>(null);
-	const [currentCat, setCurrentCat] = useState<Cat | null>(null);
 	const [currentRoom, setCurrentRoom] = useState<Room | null>(null);
 	const [roomState, setRoomState] = useState<RoomState | null>(null);
+	const [rooms, setRooms] = useState<RoomListItem[]>([]);
+	const [isRoomDrawerOpen, setIsRoomDrawerOpen] = useState(false);
 	const [isBooting, setIsBooting] = useState(true);
 	const [isLoggingIn, setIsLoggingIn] = useState(false);
 	const [isJoining, setIsJoining] = useState(false);
+	const [isLoadingRooms, setIsLoadingRooms] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
 
 	const handleTokenExpired = useCallback(() => {
 		authStorage.clear();
 		setToken(null);
 		setCurrentUser(null);
-		setCurrentCat(null);
 		setCurrentRoom(null);
 		setRoomState(null);
+		setRooms([]);
+		setIsRoomDrawerOpen(false);
 		setError("Login expired. Please enter again.");
 	}, []);
 
 	const applyRoomState = useCallback((state: RoomState) => {
 		setRoomState(state);
 		setCurrentRoom({ id: state.roomId, ownerUserId: state.ownerUserId });
-		setLastSyncedAt(new Date());
 	}, []);
 
 	const { status: socketStatus, lastError: socketError, sendCatMove } = useRoomSocket({
@@ -59,6 +61,25 @@ export const RoomPage = () => {
 		onRoomState: applyRoomState,
 		onAuthError: handleTokenExpired,
 	});
+
+	const loadRooms = useCallback(
+		async (authToken: string) => {
+			setIsLoadingRooms(true);
+
+			try {
+				setRooms(await listRooms(authToken));
+			} catch (roomsError) {
+				if (roomsError instanceof ApiError && roomsError.status === 401) {
+					handleTokenExpired();
+				} else {
+					setError(getErrorMessage(roomsError, "Failed to load rooms."));
+				}
+			} finally {
+				setIsLoadingRooms(false);
+			}
+		},
+		[handleTokenExpired],
+	);
 
 	useEffect(() => {
 		const restoreSession = async () => {
@@ -72,11 +93,11 @@ export const RoomPage = () => {
 				const session = await getMe(storedToken);
 				setToken(storedToken);
 				setCurrentUser(session.user);
-				setCurrentCat(session.cat);
 				setCurrentRoom(session.room);
 
 				const state = await getRoom(session.room.id, storedToken);
 				applyRoomState(state);
+				await loadRooms(storedToken);
 			} catch (restoreError) {
 				if (restoreError instanceof ApiError && restoreError.status === 401) {
 					handleTokenExpired();
@@ -90,7 +111,7 @@ export const RoomPage = () => {
 		};
 
 		void restoreSession();
-	}, [applyRoomState, handleTokenExpired]);
+	}, [applyRoomState, handleTokenExpired, loadRooms]);
 
 	const handleLogin = async (username: string) => {
 		const trimmedUsername = username.trim();
@@ -107,11 +128,11 @@ export const RoomPage = () => {
 			authStorage.setToken(session.token);
 			setToken(session.token);
 			setCurrentUser(session.user);
-			setCurrentCat(session.cat);
 			setCurrentRoom(session.room);
 
 			const state = await getRoom(session.room.id, session.token);
 			applyRoomState(state);
+			await loadRooms(session.token);
 		} catch (loginError) {
 			setError(getErrorMessage(loginError, "Login failed."));
 		} finally {
@@ -137,6 +158,8 @@ export const RoomPage = () => {
 		try {
 			const state = await joinRoom(nextRoomId, token);
 			applyRoomState(state);
+			setIsRoomDrawerOpen(false);
+			await loadRooms(token);
 		} catch (joinError) {
 			if (joinError instanceof ApiError && joinError.status === 401) {
 				handleTokenExpired();
@@ -152,11 +175,18 @@ export const RoomPage = () => {
 		authStorage.clear();
 		setToken(null);
 		setCurrentUser(null);
-		setCurrentCat(null);
 		setCurrentRoom(null);
 		setRoomState(null);
-		setLastSyncedAt(null);
+		setRooms([]);
+		setIsRoomDrawerOpen(false);
 		setError(null);
+	};
+
+	const handleOpenRooms = () => {
+		setIsRoomDrawerOpen(true);
+		if (token) {
+			void loadRooms(token);
+		}
 	};
 
 	const handleMoveCat = useCallback(
@@ -189,13 +219,6 @@ export const RoomPage = () => {
 	);
 
 	const membersCount = roomState?.members.length ?? 0;
-	const roomTitle = useMemo(() => {
-		if (!currentCat) {
-			return "tiny focus room";
-		}
-
-		return `${currentCat.name}'s room`;
-	}, [currentCat]);
 
 	if (isBooting) {
 		return (
@@ -210,43 +233,38 @@ export const RoomPage = () => {
 	}
 
 	return (
-		<main className="relative min-h-dvh overflow-hidden p-4 sm:p-6">
-			<div className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-[#f7ffe8]/75 to-transparent" />
+		<main className="relative h-dvh min-h-[520px] overflow-hidden bg-[#b8e986]">
+			<motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }} className="absolute inset-0">
+				<RoomCanvas roomState={roomState} currentUserId={currentUser.id} onMoveCat={handleMoveCat} />
+			</motion.section>
 
-			<div className="relative z-10 flex min-h-[calc(100dvh-2rem)] flex-col gap-4 sm:min-h-[calc(100dvh-3rem)]">
-				<header className="flex flex-wrap items-end justify-between gap-3">
-					<div>
-						<h1 className="pixel-title text-4xl leading-tight text-[#23411f] sm:text-6xl">meowlab</h1>
-						<p className="mt-2 text-3xl text-[#4f7a33]">{roomTitle}</p>
-					</div>
-					<div className="rounded border-3 border-[#23411f] bg-[#f7ffe8] px-4 py-2 text-2xl shadow-[0_4px_0_#23411f]">
-						click to move
-					</div>
-				</header>
-
-				<motion.section
-					initial={{ opacity: 0, y: 12 }}
-					animate={{ opacity: 1, y: 0 }}
-					transition={{ duration: 0.25 }}
-					className="grid flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]"
+			<div className="absolute right-3 top-3 z-20 flex items-center gap-2 sm:right-5 sm:top-5">
+				<button
+					type="button"
+					onClick={handleOpenRooms}
+					className={styles.roomButton}
+					aria-label="open rooms"
+					title="rooms"
 				>
-					<RoomCanvas roomState={roomState} currentUserId={currentUser.id} onMoveCat={handleMoveCat} />
-
-					<div className="pointer-events-none lg:order-last">
-						<RoomToolbar
-							currentUsername={currentUser.username}
-							roomId={currentRoom.id}
-							memberCount={membersCount}
-							socketStatus={socketStatus}
-							lastSyncedAt={lastSyncedAt}
-							error={socketError ?? error}
-							isJoining={isJoining}
-							onJoinRoom={handleJoinRoom}
-							onLogout={handleLogout}
-						/>
-					</div>
-				</motion.section>
+					<span className={styles.roomButtonIcon} aria-hidden="true" />
+				</button>
 			</div>
+
+			<RoomToolbar
+				currentUsername={currentUser.username}
+				roomId={currentRoom.id}
+				memberCount={membersCount}
+				socketStatus={socketStatus}
+				error={socketError ?? error}
+				isOpen={isRoomDrawerOpen}
+				isJoining={isJoining}
+				isLoadingRooms={isLoadingRooms}
+				rooms={rooms}
+				onClose={() => setIsRoomDrawerOpen(false)}
+				onJoinRoom={handleJoinRoom}
+				onLogout={handleLogout}
+				onRefreshRooms={() => (token ? loadRooms(token) : Promise.resolve())}
+			/>
 		</main>
 	);
 };

@@ -18,6 +18,14 @@ export type RoomState = {
 	members: RoomMember[];
 };
 
+export type RoomListItem = {
+	id: string;
+	ownerUserId: string;
+	ownerUsername: string;
+	memberCount: number;
+	isOwner: boolean;
+};
+
 export type RoomSocketStatus = "connecting" | "connected" | "disconnected";
 
 export type ServerRoomMessage =
