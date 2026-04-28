@@ -298,7 +298,7 @@ const drawCat = (Pixi: PixiModule, member: RoomMember, texture: PixiTexture, isO
 	sprite.scale.set(isOwnCat ? CAT_SCALE : CAT_SCALE * 0.94);
 
 	const label = new Pixi.Text({
-		text: member.username,
+		text: member.cat.name || member.username,
 		style: {
 			fontFamily: PIXEL_FONT_FAMILY,
 			fontSize: 14,

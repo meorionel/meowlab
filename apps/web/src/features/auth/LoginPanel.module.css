@@ -6,7 +6,7 @@
 .loginCardFrame {
 	position: absolute;
 	inset: 0;
-	z-index: -1;
+	z-index: 0;
 	pointer-events: none;
 }
 
@@ -18,20 +18,68 @@
 .loginCardContent {
 	position: relative;
 	z-index: 1;
-	min-height: 250px;
+	min-height: 280px;
 	padding: 24px;
 	color: #e9eeac;
+}
+
+.modeSwitch {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+	margin: 0 auto 22px;
+	max-width: 280px;
+	min-height: 42px;
+}
+
+.modeButton {
+	position: relative;
+	isolation: isolate;
+	min-height: 40px;
+	border: 0;
+	background: transparent;
+	color: #8d6748;
+	font: inherit;
+	font-size: 1rem;
+	line-height: 1;
+	transition: transform 80ms ease;
+}
+
+.modeButtonActive {
+	color: #6f513b;
+	transform: translateY(2px);
+}
+
+.modeButtonFrame {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	pointer-events: none;
+}
+
+.modeButtonFrame canvas {
+	display: block;
+	image-rendering: pixelated;
+}
+
+.modeButtonText {
+	position: relative;
+	z-index: 1;
+}
+
+.modeButton:disabled {
+	cursor: var(--game-cursor), not-allowed;
+	opacity: 0.72;
 }
 
 .loginForm {
 	display: flex;
 	flex-direction: column;
-	gap: 1.25rem;
 	margin: 0 auto;
 	max-width: 640px;
 }
 
-.usernameField {
+.authField {
 	display: grid;
 	grid-template-columns: 56px minmax(0, 1fr);
 	align-items: center;
@@ -45,32 +93,38 @@
 	image-rendering: pixelated;
 }
 
-.usernameInputShell {
+.fieldSpacer {
+	display: block;
+	width: 56px;
+	height: 1px;
+}
+
+.authInputShell {
 	position: relative;
-	min-height: 76px;
+	min-height: 64px;
 	isolation: isolate;
 }
 
-.usernameInputFrame {
+.authInputFrame {
 	position: absolute;
 	inset: 0;
 	z-index: -1;
 	pointer-events: none;
 }
 
-.usernameInputFrame canvas {
+.authInputFrame canvas {
 	display: block;
 	image-rendering: pixelated;
 }
 
-.usernameInput {
+.authInput {
 	position: relative;
 	z-index: 1;
-	min-height: 76px;
+	min-height: 64px;
 	width: 100%;
 	border: 0;
 	background: transparent;
-	padding: 14px 35px 14px 30px;
+	padding: 12px 34px 12px 30px;
 	color: #b78a62;
 	font: inherit;
 	font-size: 1rem;
@@ -78,18 +132,35 @@
 	outline: none;
 }
 
-.usernameInput::placeholder {
+.authInput::placeholder {
 	color: rgba(183, 138, 98, 0.62);
 }
 
-.usernameInput:focus {
+.authInput:focus {
 	filter: brightness(1.08);
+}
+
+.authInput:disabled {
+	cursor: var(--game-cursor), not-allowed;
+	opacity: 0.72;
+}
+
+.messageSlot {
+	min-height: 1.6rem;
+	margin-left: 62px;
 }
 
 .loginError {
 	margin: 0;
 	color: #9d2f28;
-	font-size: 1.25rem;
+	font-size: 1rem;
+	line-height: 1.25;
+}
+
+.loginNotice {
+	margin: 0;
+	color: #47753a;
+	font-size: 1rem;
 	line-height: 1.25;
 }
 
@@ -132,10 +203,14 @@
 
 @media (max-width: 430px) {
 	.loginCardContent {
-		padding: 38px 34px 34px;
+		padding: 36px 30px 32px;
 	}
 
-	.usernameField {
+	.modeSwitch {
+		margin-bottom: 16px;
+	}
+
+	.authField {
 		grid-template-columns: 44px minmax(0, 1fr);
 		gap: 8px;
 	}
@@ -145,13 +220,21 @@
 		height: 44px;
 	}
 
-	.usernameInput {
-		min-height: 64px;
-		padding: 12px 12px 12px 32px;
-		font-size: 1.25rem;
+	.fieldSpacer {
+		width: 44px;
 	}
 
-	.usernameInputShell {
+	.authInput {
 		min-height: 64px;
+		padding: 12px 12px 12px 32px;
+		font-size: 1rem;
+	}
+
+	.authInputShell {
+		min-height: 64px;
+	}
+
+	.messageSlot {
+		margin-left: 52px;
 	}
 }

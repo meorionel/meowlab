@@ -15,24 +15,32 @@ type PixiNineSliceCardProps = {
 	minWidth?: number;
 	rightWidth?: number;
 	sourceScale?: number;
+	sourceX?: number;
+	sourceY?: number;
+	textureHeight?: number;
 	textureSrc?: string;
+	textureWidth?: number;
 	topHeight?: number;
 };
 
-const CARD_TEXTURE_SRC = "/game/ui/card.png";
+const CARD_TEXTURE_SRC = "/game/ui/card0.png";
 const CARD_SLICE_SIZE = 32;
 const CARD_SOURCE_SCALE = 2;
-const getTextureCacheKey = (textureSrc: string, sourceScale: number) => JSON.stringify([textureSrc, sourceScale]);
+const getTextureCacheKey = (textureSrc: string, sourceScale: number, sourceX: number, sourceY: number, textureWidth?: number, textureHeight?: number) =>
+	JSON.stringify([textureSrc, sourceScale, sourceX, sourceY, textureWidth ?? null, textureHeight ?? null]);
 
-const resizeCard = (
-	app: PixiApplication,
-	card: PixiNineSliceSprite,
-	width: number,
-	height: number,
-	minWidth: number,
-	minHeight: number,
-	sourceScale: number,
-) => {
+const createTextureFrame = (Pixi: PixiModule, sourceTexture: PixiTexture, sourceX: number, sourceY: number, textureWidth: number | null, textureHeight: number | null) => {
+	if (textureWidth === null || textureHeight === null) {
+		return sourceTexture;
+	}
+
+	return new Pixi.Texture({
+		source: sourceTexture.source,
+		frame: new Pixi.Rectangle(sourceX, sourceY, textureWidth, textureHeight),
+	});
+};
+
+const resizeCard = (app: PixiApplication, card: PixiNineSliceSprite, width: number, height: number, minWidth: number, minHeight: number, sourceScale: number) => {
 	const nextWidth = Math.max(minWidth, Math.floor(width));
 	const nextHeight = Math.max(minHeight, Math.floor(height));
 
@@ -50,20 +58,31 @@ export const PixiNineSliceCard = ({
 	minWidth = 64,
 	rightWidth = CARD_SLICE_SIZE,
 	sourceScale = CARD_SOURCE_SCALE,
+	sourceX = 0,
+	sourceY = 0,
+	textureHeight,
 	textureSrc = CARD_TEXTURE_SRC,
+	textureWidth,
 	topHeight = CARD_SLICE_SIZE,
 }: PixiNineSliceCardProps) => {
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const appRef = useRef<PixiApplication | null>(null);
 	const cardRef = useRef<PixiNineSliceSprite | null>(null);
-	const textureCacheKey = getTextureCacheKey(textureSrc, sourceScale);
+	const textureCacheKey = getTextureCacheKey(textureSrc, sourceScale, sourceX, sourceY, textureWidth, textureHeight);
 
 	useEffect(() => {
 		let disposed = false;
 		let observer: ResizeObserver | null = null;
 
 		const setup = async () => {
-			const [effectTextureSrc, effectSourceScale] = JSON.parse(textureCacheKey) as [string, number];
+			const [effectTextureSrc, effectSourceScale, effectSourceX, effectSourceY, effectTextureWidth, effectTextureHeight] = JSON.parse(textureCacheKey) as [
+				string,
+				number,
+				number,
+				number,
+				number | null,
+				number | null,
+			];
 			const container = containerRef.current;
 			if (!container) {
 				return;
@@ -75,8 +94,9 @@ export const PixiNineSliceCard = ({
 			}
 
 			const app = new Pixi.Application();
-			const texture = await Pixi.Assets.load<PixiTexture>(effectTextureSrc);
-			texture.source.scaleMode = "nearest";
+			const sourceTexture = await Pixi.Assets.load<PixiTexture>(effectTextureSrc);
+			sourceTexture.source.scaleMode = "nearest";
+			const texture = createTextureFrame(Pixi, sourceTexture, effectSourceX, effectSourceY, effectTextureWidth, effectTextureHeight);
 
 			const width = Math.max(minWidth, Math.floor(container.clientWidth));
 			const height = Math.max(minHeight, Math.floor(container.clientHeight));
