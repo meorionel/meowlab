@@ -1,9 +1,10 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ApiError } from "../../shared/api/http";
 import { authStorage } from "../../shared/storage/authStorage";
+import checkerboardStyles from "../../shared/styles/checkerboard.module.css";
 import type { Room, User } from "../../shared/types/api";
 import { getMe, login } from "../auth/api";
 import { LoginPanel } from "../auth/LoginPanel";
@@ -13,6 +14,8 @@ import styles from "./RoomPage.module.css";
 import { RoomToolbar } from "./RoomToolbar";
 import type { RoomListItem, RoomState } from "./types";
 import { useRoomSocket } from "./useRoomSocket";
+
+const DEBUG_LOADING_STORAGE_KEY = "meowlab.debug.isLoading";
 
 const getErrorMessage = (error: unknown, fallback: string) => {
 	if (error instanceof ApiError) {
@@ -26,6 +29,31 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 	return fallback;
 };
 
+const getDebugLoading = () => {
+	if (typeof window === "undefined") {
+		return false;
+	}
+
+	return window.localStorage.getItem(DEBUG_LOADING_STORAGE_KEY) === "true";
+};
+
+const subscribeDebugLoading = (onStoreChange: () => void) => {
+	if (typeof window === "undefined") {
+		return () => {};
+	}
+
+	const handleStorage = (event: StorageEvent) => {
+		if (event.key === DEBUG_LOADING_STORAGE_KEY) {
+			onStoreChange();
+		}
+	};
+
+	window.addEventListener("storage", handleStorage);
+	return () => window.removeEventListener("storage", handleStorage);
+};
+
+const getServerDebugLoading = () => false;
+
 export const RoomPage = () => {
 	const [token, setToken] = useState<string | null>(null);
 	const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -38,6 +66,7 @@ export const RoomPage = () => {
 	const [isJoining, setIsJoining] = useState(false);
 	const [isLoadingRooms, setIsLoadingRooms] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const isDebugLoading = useSyncExternalStore(subscribeDebugLoading, getDebugLoading, getServerDebugLoading);
 
 	const handleTokenExpired = useCallback(() => {
 		authStorage.clear();
@@ -220,10 +249,10 @@ export const RoomPage = () => {
 
 	const membersCount = roomState?.members.length ?? 0;
 
-	if (isBooting) {
+	if (isBooting || isDebugLoading) {
 		return (
-			<div className="flex min-h-dvh items-center justify-center text-3xl text-[#315227]">
-				loading meowlab...
+			<div className={checkerboardStyles.screen}>
+				<span className={styles.loadingText}>loading meowlab...</span>
 			</div>
 		);
 	}

@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import { FormEvent, useState } from "react";
+import checkerboardStyles from "../../shared/styles/checkerboard.module.css";
 
 type LoginPanelProps = {
 	error?: string | null;
@@ -18,7 +19,7 @@ export const LoginPanel = ({ error, isLoading = false, onLogin }: LoginPanelProp
 	};
 
 	return (
-		<div className="flex min-h-dvh items-center justify-center px-5 py-10">
+		<div className={`${checkerboardStyles.screen} px-5 py-10`}>
 			<motion.div
 				initial={{ opacity: 0, y: 16, scale: 0.98 }}
 				animate={{ opacity: 1, y: 0, scale: 1 }}
