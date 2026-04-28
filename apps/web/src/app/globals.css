@@ -51,8 +51,9 @@ button {
 	font-family: "BoutiqueBitmap9x9 1.6 R", "Courier New", ui-monospace, monospace;
 	font-weight: 900;
 	letter-spacing: 0;
+	color: #91625d;
 	text-shadow:
-		0 3px 0 #6a8d35,
+		0 3px 0 #f3e5c2,
 		3px 0 0 #f8ffe6;
 }
 

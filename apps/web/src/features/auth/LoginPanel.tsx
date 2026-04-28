@@ -1,8 +1,12 @@
 "use client";
 
 import { motion } from "framer-motion";
+import Image from "next/image";
 import { FormEvent, useState } from "react";
 import checkerboardStyles from "../../shared/styles/checkerboard.module.css";
+import styles from "./LoginPanel.module.css";
+import { PixiHorizontalStretchImage } from "./PixiHorizontalStretchImage";
+import { PixiNineSliceCard } from "./PixiNineSliceCard";
 
 type LoginPanelProps = {
 	error?: string | null;
@@ -24,31 +28,48 @@ export const LoginPanel = ({ error, isLoading = false, onLogin }: LoginPanelProp
 				initial={{ opacity: 0, y: 16, scale: 0.98 }}
 				animate={{ opacity: 1, y: 0, scale: 1 }}
 				transition={{ duration: 0.28, ease: "easeOut" }}
-				className="game-panel w-full max-w-md rounded-lg p-6 sm:p-8"
+				className={`${styles.loginCard} w-full max-w-md p-6 sm:p-8`}
 			>
-				<div className="mb-8 text-center">
-					<p className="mb-3 text-2xl text-[#4f7a33]">online study room</p>
-					<h1 className="pixel-title text-4xl leading-tight text-[#23411f] sm:text-5xl">meowlab</h1>
+				<PixiNineSliceCard className={styles.loginCardFrame} />
+				<div className={styles.loginCardContent}>
+					<div className="mb-8 text-center">
+						<h1 className="pixel-title text-4xl leading-tight sm:text-5xl">MeowLab</h1>
+					</div>
+
+					<form onSubmit={handleSubmit} className={styles.loginForm}>
+						<label className="block">
+							<div className={styles.usernameField}>
+								<Image className={styles.catIcon} src="/game/cat/cat0.png" width={32} height={32} alt="" aria-hidden="true" />
+								<div className={styles.usernameInputShell}>
+									<PixiHorizontalStretchImage
+										className={styles.usernameInputFrame}
+										textureSrc="/game/ui/dialog box.png"
+										textureWidth={48}
+										textureHeight={48}
+										leftWidth={18}
+										rightWidth={18}
+										stretchColumnX={24}
+										minWidth={48}
+										minHeight={48}
+									/>
+									<input
+										value={username}
+										onChange={(event) => setUsername(event.target.value)}
+										placeholder="输入你的名字"
+										maxLength={64}
+										className={styles.usernameInput}
+									/>
+								</div>
+							</div>
+						</label>
+
+						<div className="ml-4">{error ? <p className={styles.loginError}>{error}</p> : null}</div>
+
+						<button disabled={isLoading} className={styles.arrowButton} type="submit" aria-label={isLoading ? "entering meowlab" : "enter meowlab"}>
+							<span className={styles.arrowButtonIcon} aria-hidden="true" />
+						</button>
+					</form>
 				</div>
-
-				<form onSubmit={handleSubmit} className="space-y-5">
-					<label className="block">
-						<span className="mb-2 block text-2xl text-[#315227]">username</span>
-						<input
-							value={username}
-							onChange={(event) => setUsername(event.target.value)}
-							placeholder="alice"
-							maxLength={64}
-							className="w-full rounded border-3 border-[#23411f] bg-[#fffdf1] px-4 py-3 text-2xl text-[#21351d] outline-none focus:bg-white focus:ring-4 focus:ring-[#ffd166]"
-						/>
-					</label>
-
-					{error ? <p className="rounded border-2 border-[#9d2f28] bg-[#ffe7df] px-3 py-2 text-xl text-[#9d2f28]">{error}</p> : null}
-
-					<button disabled={isLoading} className="game-button w-full rounded px-5 py-3 text-2xl" type="submit">
-						{isLoading ? "entering..." : "enter meowlab"}
-					</button>
-				</form>
 			</motion.div>
 		</div>
 	);
