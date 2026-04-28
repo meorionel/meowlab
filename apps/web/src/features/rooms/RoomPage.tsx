@@ -1,13 +1,13 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ApiError } from "../../shared/api/http";
 import { authStorage } from "../../shared/storage/authStorage";
 import checkerboardStyles from "../../shared/styles/checkerboard.module.css";
 import type { Room, User } from "../../shared/types/api";
-import { getMe, login } from "../auth/api";
-import { LoginPanel } from "../auth/LoginPanel";
+import { getMe } from "../auth/api";
 import { getRoom, joinRoom, leaveRoom, listRooms } from "./api";
 import { RoomCanvas } from "./RoomCanvas";
 import styles from "./RoomPage.module.css";
@@ -55,6 +55,7 @@ const subscribeDebugLoading = (onStoreChange: () => void) => {
 const getServerDebugLoading = () => false;
 
 export const RoomPage = () => {
+	const router = useRouter();
 	const [token, setToken] = useState<string | null>(null);
 	const [currentUser, setCurrentUser] = useState<User | null>(null);
 	const [currentRoom, setCurrentRoom] = useState<Room | null>(null);
@@ -62,7 +63,6 @@ export const RoomPage = () => {
 	const [rooms, setRooms] = useState<RoomListItem[]>([]);
 	const [isRoomDrawerOpen, setIsRoomDrawerOpen] = useState(false);
 	const [isBooting, setIsBooting] = useState(true);
-	const [isLoggingIn, setIsLoggingIn] = useState(false);
 	const [isJoining, setIsJoining] = useState(false);
 	const [isLoadingRooms, setIsLoadingRooms] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -77,7 +77,8 @@ export const RoomPage = () => {
 		setRooms([]);
 		setIsRoomDrawerOpen(false);
 		setError("Login expired. Please enter again.");
-	}, []);
+		router.replace("/login");
+	}, [router]);
 
 	const applyRoomState = useCallback((state: RoomState) => {
 		setRoomState(state);
@@ -115,6 +116,7 @@ export const RoomPage = () => {
 			const storedToken = authStorage.getToken();
 			if (!storedToken) {
 				setIsBooting(false);
+				router.replace("/login");
 				return;
 			}
 
@@ -140,34 +142,7 @@ export const RoomPage = () => {
 		};
 
 		void restoreSession();
-	}, [applyRoomState, handleTokenExpired, loadRooms]);
-
-	const handleLogin = async (username: string) => {
-		const trimmedUsername = username.trim();
-		if (!trimmedUsername) {
-			setError("Username is required.");
-			return;
-		}
-
-		setIsLoggingIn(true);
-		setError(null);
-
-		try {
-			const session = await login({ username: trimmedUsername });
-			authStorage.setToken(session.token);
-			setToken(session.token);
-			setCurrentUser(session.user);
-			setCurrentRoom(session.room);
-
-			const state = await getRoom(session.room.id, session.token);
-			applyRoomState(state);
-			await loadRooms(session.token);
-		} catch (loginError) {
-			setError(getErrorMessage(loginError, "Login failed."));
-		} finally {
-			setIsLoggingIn(false);
-		}
-	};
+	}, [applyRoomState, handleTokenExpired, loadRooms, router]);
 
 	const handleJoinRoom = async (roomId: string) => {
 		const nextRoomId = roomId.trim();
@@ -213,6 +188,7 @@ export const RoomPage = () => {
 		setRooms([]);
 		setIsRoomDrawerOpen(false);
 		setError(null);
+		router.replace("/login");
 	};
 
 	const handleOpenRooms = () => {
@@ -262,7 +238,11 @@ export const RoomPage = () => {
 	}
 
 	if (!token || !currentUser || !currentRoom) {
-		return <LoginPanel error={error} isLoading={isLoggingIn} onLogin={handleLogin} />;
+		return (
+			<div className={checkerboardStyles.screen}>
+				<span className={styles.loadingText}>loading meowlab...</span>
+			</div>
+		);
 	}
 
 	return (
