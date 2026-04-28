@@ -59,6 +59,12 @@ export class RoomRepository {
 		return deleted ?? null;
 	}
 
+	async deleteRoomById(roomId: string): Promise<Room | null> {
+		const [deleted] = await this.db.delete(rooms).where(eq(rooms.id, roomId)).returning();
+
+		return deleted ?? null;
+	}
+
 	async createMembership(input: { userId: string; roomId: string; x: number; y: number }): Promise<RoomMember> {
 		const [created] = await this.db.insert(roomMembers).values(input).returning();
 
@@ -85,7 +91,7 @@ export class RoomRepository {
 			})
 			.from(rooms)
 			.innerJoin(users, eq(rooms.ownerUserId, users.id))
-			.leftJoin(roomMembers, eq(roomMembers.roomId, rooms.id))
+			.innerJoin(roomMembers, eq(roomMembers.roomId, rooms.id))
 			.groupBy(rooms.id, rooms.ownerUserId, rooms.createdAt, users.username)
 			.orderBy(desc(rooms.createdAt));
 

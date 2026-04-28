@@ -8,7 +8,7 @@ import checkerboardStyles from "../../shared/styles/checkerboard.module.css";
 import type { Room, User } from "../../shared/types/api";
 import { getMe, login } from "../auth/api";
 import { LoginPanel } from "../auth/LoginPanel";
-import { getRoom, joinRoom, listRooms } from "./api";
+import { getRoom, joinRoom, leaveRoom, listRooms } from "./api";
 import { RoomCanvas } from "./RoomCanvas";
 import styles from "./RoomPage.module.css";
 import { RoomToolbar } from "./RoomToolbar";
@@ -201,6 +201,10 @@ export const RoomPage = () => {
 	};
 
 	const handleLogout = () => {
+		if (token) {
+			void leaveRoom(token).catch(() => {});
+		}
+
 		authStorage.clear();
 		setToken(null);
 		setCurrentUser(null);

@@ -7,11 +7,21 @@ export async function broadcastRoomStateAndCleanup(hub: RoomWebSocketHub, roomSe
 	await cleanupRemovedConnections(hub, roomService, removedConnections);
 }
 
+export async function broadcastRoomIfExistsAndCleanup(hub: RoomWebSocketHub, roomService: RoomService, roomId: string) {
+	const roomState = await roomService.getRoomStateIfExists(roomId);
+
+	if (!roomState) {
+		return;
+	}
+
+	await broadcastRoomStateAndCleanup(hub, roomService, roomState);
+}
+
 export async function leaveRoomAndBroadcast(hub: RoomWebSocketHub, roomService: RoomService, meta: ConnectionMeta) {
 	const result = await roomService.leaveRoom(meta.userId, meta.roomId);
 
 	if (result.previousRoomId) {
-		await broadcastRoomStateAndCleanup(hub, roomService, await roomService.getRoomState(result.previousRoomId));
+		await broadcastRoomIfExistsAndCleanup(hub, roomService, result.previousRoomId);
 	}
 }
 
@@ -30,6 +40,6 @@ async function cleanupRemovedConnections(hub: RoomWebSocketHub, roomService: Roo
 	}
 
 	for (const roomId of changedRoomIds) {
-		await broadcastRoomStateAndCleanup(hub, roomService, await roomService.getRoomState(roomId));
+		await broadcastRoomIfExistsAndCleanup(hub, roomService, roomId);
 	}
 }

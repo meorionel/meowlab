@@ -12,6 +12,9 @@ type PixiEventTarget = {
 	addEventListener: (type: string, listener: (event: PixiPointerEvent) => void) => void;
 	removeEventListener: (type: string, listener: (event: PixiPointerEvent) => void) => void;
 };
+type PixiTicker = {
+	remove: (fn: () => void) => void;
+};
 
 type CanvasPosition = {
 	x: number;
@@ -518,7 +521,7 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 		stageEvents.addEventListener("pointerdown", handlePointerDown);
 
 		return () => {
-			app.ticker.remove(animateCats);
+			(app.ticker as PixiTicker | null)?.remove(animateCats);
 			stageEvents.removeEventListener("pointerdown", handlePointerDown);
 		};
 	}, [currentUserId, isReady, members, onMoveCat, size.height, size.width]);

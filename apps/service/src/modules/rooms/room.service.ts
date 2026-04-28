@@ -3,7 +3,7 @@ import type { Cat, Room, User } from "../../db/schema";
 import { notFound, roomFull } from "../../shared/errors";
 import { UserRepository } from "../users/user.repository";
 import { RoomRepository } from "./room.repository";
-import type { JoinRoomResult, RoomState } from "./room.types";
+import type { JoinRoomResult, LeaveRoomResult, RoomState } from "./room.types";
 
 const MAX_ROOM_MEMBERS = 20;
 
@@ -25,10 +25,10 @@ export class RoomService {
 		}
 
 		const cat = await this.users.createCatIfMissing(user);
-		const ownedRoom = await this.users.createOwnedRoomIfMissing(user.id);
 		const membership = await this.rooms.findMembershipByUserId(user.id);
 
 		if (!membership) {
+			const ownedRoom = await this.users.createOwnedRoomIfMissing(user.id);
 			await this.joinRoom(user.id, ownedRoom.id);
 			return {
 				user: { id: user.id, username: user.username },
@@ -51,18 +51,21 @@ export class RoomService {
 	}
 
 	async joinRoom(userId: string, roomId: string): Promise<JoinRoomResult> {
-		const previousRoomId = await db.transaction(async (tx) => {
+		const previousRoom = await db.transaction(async (tx) => {
 			const txRooms = this.rooms.withClient(tx);
-			const room = await txRooms.lockRoomById(roomId);
+			const existingMembership = await txRooms.findMembershipByUserId(userId);
+			const lockedRooms = await lockRoomsById(txRooms, [roomId, existingMembership?.roomId]);
+			const room = lockedRooms.get(roomId);
 
 			if (!room) {
 				throw notFound("Room not found");
 			}
 
-			const existingMembership = await txRooms.findMembershipByUserId(userId);
-
 			if (existingMembership?.roomId === roomId) {
-				return null;
+				return {
+					roomId: null,
+					deleted: false,
+				};
 			}
 
 			const memberCount = await txRooms.countMembers(roomId);
@@ -71,7 +74,8 @@ export class RoomService {
 				throw roomFull(`Room can contain at most ${MAX_ROOM_MEMBERS} members`);
 			}
 
-			const previous = await txRooms.deleteMembershipByUserId(userId);
+			const previousRoomId = existingMembership?.roomId ?? null;
+			const previous = previousRoomId ? await txRooms.deleteMembership({ userId, roomId: previousRoomId }) : null;
 			const position = createJoinPosition();
 
 			await txRooms.createMembership({
@@ -81,37 +85,81 @@ export class RoomService {
 				y: position.y,
 			});
 
-			return previous?.roomId ?? null;
+			return previous ? await cleanupEmptyRoom(txRooms, previous.roomId) : { roomId: null, deleted: false };
 		});
 
 		const roomState = await this.getRoomState(roomId);
 
 		return {
-			previousRoomId,
+			previousRoomId: previousRoom.roomId,
+			previousRoomDeleted: previousRoom.deleted,
 			roomState,
 		};
 	}
 
-	async leaveCurrentRoom(userId: string) {
-		const deleted = await this.rooms.deleteMembershipByUserId(userId);
-		return {
-			previousRoomId: deleted?.roomId ?? null,
-		};
+	async leaveCurrentRoom(userId: string): Promise<LeaveRoomResult> {
+		return db.transaction(async (tx) => {
+			const txRooms = this.rooms.withClient(tx);
+			const membership = await txRooms.findMembershipByUserId(userId);
+
+			if (!membership) {
+				return {
+					previousRoomId: null,
+					previousRoomDeleted: false,
+				};
+			}
+
+			await txRooms.lockRoomById(membership.roomId);
+			const deleted = await txRooms.deleteMembership({ userId, roomId: membership.roomId });
+
+			if (!deleted) {
+				return {
+					previousRoomId: null,
+					previousRoomDeleted: false,
+				};
+			}
+
+			const previousRoom = await cleanupEmptyRoom(txRooms, deleted.roomId);
+
+			return {
+				previousRoomId: previousRoom.roomId,
+				previousRoomDeleted: previousRoom.deleted,
+			};
+		});
 	}
 
-	async leaveRoom(userId: string, roomId: string) {
-		const deleted = await this.rooms.deleteMembership({ userId, roomId });
-		return {
-			previousRoomId: deleted?.roomId ?? null,
-		};
+	async leaveRoom(userId: string, roomId: string): Promise<LeaveRoomResult> {
+		return db.transaction(async (tx) => {
+			const txRooms = this.rooms.withClient(tx);
+			await txRooms.lockRoomById(roomId);
+			const deleted = await txRooms.deleteMembership({ userId, roomId });
+
+			if (!deleted) {
+				return {
+					previousRoomId: null,
+					previousRoomDeleted: false,
+				};
+			}
+
+			const previousRoom = await cleanupEmptyRoom(txRooms, deleted.roomId);
+
+			return {
+				previousRoomId: previousRoom.roomId,
+				previousRoomDeleted: previousRoom.deleted,
+			};
+		});
 	}
 
 	async listRooms(userId: string) {
 		return this.rooms.listRooms(userId);
 	}
 
+	async getRoomStateIfExists(roomId: string): Promise<RoomState | null> {
+		return this.rooms.getRoomState(roomId);
+	}
+
 	async getRoomState(roomId: string): Promise<RoomState> {
-		const roomState = await this.rooms.getRoomState(roomId);
+		const roomState = await this.getRoomStateIfExists(roomId);
 
 		if (!roomState) {
 			throw notFound("Room not found");
@@ -129,6 +177,38 @@ export class RoomService {
 
 		return this.getRoomState(input.roomId);
 	}
+}
+
+async function cleanupEmptyRoom(rooms: RoomRepository, roomId: string) {
+	const memberCount = await rooms.countMembers(roomId);
+
+	if (memberCount > 0) {
+		return {
+			roomId,
+			deleted: false,
+		};
+	}
+
+	await rooms.deleteRoomById(roomId);
+
+	return {
+		roomId,
+		deleted: true,
+	};
+}
+
+async function lockRoomsById(rooms: RoomRepository, roomIds: Array<string | null | undefined>) {
+	const lockedRooms = new Map<string, Room>();
+	const uniqueRoomIds = [...new Set(roomIds.filter((roomId): roomId is string => Boolean(roomId)))].sort();
+
+	for (const roomId of uniqueRoomIds) {
+		const room = await rooms.lockRoomById(roomId);
+		if (room) {
+			lockedRooms.set(roomId, room);
+		}
+	}
+
+	return lockedRooms;
 }
 
 function createJoinPosition() {

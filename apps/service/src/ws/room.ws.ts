@@ -4,7 +4,7 @@ import { z } from "zod";
 import { RoomService } from "../modules/rooms/room.service";
 import { verifyToken } from "../shared/auth";
 import { AppError } from "../shared/errors";
-import { broadcastRoomStateAndCleanup, leaveRoomAndBroadcast } from "./room-presence";
+import { broadcastRoomIfExistsAndCleanup, broadcastRoomStateAndCleanup, leaveRoomAndBroadcast } from "./room-presence";
 import { RoomWebSocketHub } from "./room-ws-hub";
 
 const wsQuerySchema = z.object({
@@ -51,7 +51,7 @@ export function createRoomWs(jwtSecret: string, hub: RoomWebSocketHub) {
 				hub.add(connectionId, ws, meta);
 
 				if (result.previousRoomId && result.previousRoomId !== result.roomState.roomId) {
-					await broadcastRoomStateAndCleanup(hub, roomService, await roomService.getRoomState(result.previousRoomId));
+					await broadcastRoomIfExistsAndCleanup(hub, roomService, result.previousRoomId);
 				}
 
 				await broadcastRoomStateAndCleanup(hub, roomService, result.roomState);

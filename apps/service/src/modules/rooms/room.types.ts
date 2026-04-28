@@ -29,5 +29,11 @@ export type RoomListItem = {
 
 export type JoinRoomResult = {
 	previousRoomId: string | null;
+	previousRoomDeleted: boolean;
 	roomState: RoomState;
+};
+
+export type LeaveRoomResult = {
+	previousRoomId: string | null;
+	previousRoomDeleted: boolean;
 };
