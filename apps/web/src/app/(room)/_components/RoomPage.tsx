@@ -8,7 +8,6 @@ import { ApiError } from "@/shared/api/http";
 import { getRoom, joinRoom, leaveRoom, listRooms } from "@/shared/api/rooms";
 import type { Room, RoomListItem, RoomState, User } from "@/shared/api/types";
 import { authStorage } from "@/shared/storage/authStorage";
-import checkerboardStyles from "@/shared/styles/checkerboard.module.css";
 
 import { RoomCanvas } from "./RoomCanvas";
 import styles from "./RoomPage.module.css";
@@ -231,7 +230,7 @@ export const RoomPage = () => {
 
 	if (isBooting || isDebugLoading) {
 		return (
-			<div className={checkerboardStyles.screen}>
+			<div className="flex min-h-dvh items-center justify-center">
 				<span className={styles.loadingText}>loading meowlab...</span>
 			</div>
 		);
@@ -239,7 +238,7 @@ export const RoomPage = () => {
 
 	if (!token || !currentUser || !currentRoom) {
 		return (
-			<div className={checkerboardStyles.screen}>
+			<div className="flex min-h-dvh items-center justify-center">
 				<span className={styles.loadingText}>loading meowlab...</span>
 			</div>
 		);

@@ -4,7 +4,6 @@ import { motion } from "framer-motion";
 import Image from "next/image";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import type { LoginRequest, RegisterRequest } from "@/shared/api/types";
-import checkerboardStyles from "@/shared/styles/checkerboard.module.css";
 
 import styles from "./AuthPanel.module.css";
 import { PixiHorizontalStretchImage } from "./PixiHorizontalStretchImage";
@@ -62,7 +61,7 @@ export const AuthPanel = ({ error, notice, isLoading = false, mode, onModeChange
 	};
 
 	return (
-		<div className={`${checkerboardStyles.screen} px-5 py-10`}>
+		<div className="flex min-h-dvh items-center justify-center px-5 py-10">
 			<motion.div
 				initial={{ opacity: 0, y: 16, scale: 0.98 }}
 				animate={{ opacity: 1, y: 0, scale: 1 }}

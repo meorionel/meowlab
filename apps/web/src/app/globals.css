@@ -2,7 +2,7 @@
 @import "tailwindcss";
 
 :root {
-	--background: #d7f4b8;
+	--background: #e9eeab;
 	--foreground: #21351d;
 	--game-cursor: url("/game/ui/cursor/Arrow Mouse.png") 0 0;
 	--game-cursor-interactive: url("/game/ui/cursor/Catpaw pointing.png") 0 0;
@@ -27,10 +27,18 @@ body {
 
 body {
 	margin: 0;
-	background:
-		linear-gradient(90deg, rgba(71, 121, 57, 0.1) 1px, transparent 1px),
-		linear-gradient(rgba(71, 121, 57, 0.1) 1px, transparent 1px), var(--background);
-	background-size: 24px 24px;
+	background-color: var(--background);
+	background-image:
+		linear-gradient(45deg, #d2e177 25%, transparent 25%),
+		linear-gradient(-45deg, #d2e177 25%, transparent 25%),
+		linear-gradient(45deg, transparent 75%, #d2e177 75%),
+		linear-gradient(-45deg, transparent 75%, #d2e177 75%);
+	background-position:
+		16px 16px,
+		16px 48px,
+		48px -16px,
+		-16px 16px;
+	background-size: 64px 64px;
 	color: var(--foreground);
 	cursor: var(--game-cursor), auto;
 	font-family: "BoutiqueBitmap9x9 1.6 R", "Courier New", ui-monospace, monospace;
