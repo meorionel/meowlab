@@ -12,6 +12,12 @@ const envSchema = z.object({
 	REDIS_URL: z.string().url().default("redis://localhost:6379"),
 	JWT_SECRET: z.string().min(16),
 	NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+	SMTP_HOST: z.string().min(1).optional(),
+	SMTP_PORT: z.coerce.number().int().positive().default(587),
+	SMTP_USER: z.string().min(1).optional(),
+	SMTP_PASS: z.string().min(1).optional(),
+	SMTP_FROM: z.string().min(1).optional(),
+	PASSWORD_RESET_URL: z.string().url().default("http://127.0.0.1:3001/auth/reset-password?token={token}"),
 });
 
 const parsedEnv = envSchema.parse(process.env);

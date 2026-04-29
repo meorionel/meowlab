@@ -27,6 +27,7 @@ src/
 - `drizzle-kit`
 - `pg`
 - `ioredis`
+- `nodemailer`
 - `zod`
 
 ## 环境变量
@@ -46,6 +47,12 @@ DATABASE_URL=postgres://postgres:postgres@localhost:5432/meowlab
 REDIS_URL=redis://localhost:6379
 JWT_SECRET=replace-with-a-long-random-secret
 NODE_ENV=development
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USER=smtp-user
+SMTP_PASS=smtp-password
+SMTP_FROM="Meowlab <no-reply@example.com>"
+PASSWORD_RESET_URL=http://127.0.0.1:3001/auth/reset-password?token={token}
 ```
 
 ## 数据库
@@ -68,6 +75,7 @@ bun run db:migrate
 - `cats`
 - `rooms`
 - `room_members`
+- `email_verifications`
 
 ## 运行
 
@@ -103,6 +111,27 @@ bun run dev
 ```
 
 创建用户和小猫，`nickname` 会保存为小猫名字。注册只创建账号和小猫，不自动登录、不创建个人房间；邮箱或用户名重复时返回 `409 CONFLICT`。
+
+`POST /auth/password/forgot`
+
+```json
+{
+	"email": "alice@example.com"
+}
+```
+
+始终返回 `202 { "ok": true }`。如果邮箱存在，服务端会创建 30 分钟有效的一次性重置 token，废弃该用户旧的未使用 token，并通过 SMTP 发送 `PASSWORD_RESET_URL` 配置的重置链接。数据库只保存 token 的 SHA-256 哈希，不保存明文 token。
+
+`POST /auth/password/reset`
+
+```json
+{
+	"token": "password-reset-token-from-email",
+	"password": "newPassword123"
+}
+```
+
+token 有效且未使用时更新密码并返回 `{ "ok": true }`。token 无效、过期或已使用时返回 `400 BAD_REQUEST`。
 
 需要鉴权的接口使用：
 

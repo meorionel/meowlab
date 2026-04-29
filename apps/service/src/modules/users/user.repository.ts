@@ -44,6 +44,12 @@ export class UserRepository {
 		return user ?? null;
 	}
 
+	async updatePasswordHash(userId: string, passwordHash: string): Promise<User | null> {
+		const [user] = await this.db.update(users).set({ passwordHash, updatedAt: new Date() }).where(eq(users.id, userId)).returning();
+
+		return user ?? null;
+	}
+
 	async createUserWithCat(input: CreateUserWithCatInput): Promise<{ user: User; cat: Cat }> {
 		const [user] = await this.db
 			.insert(users)

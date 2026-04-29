@@ -1,5 +1,5 @@
 import { relations } from "drizzle-orm";
-import { integer, pgTable, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
+import { index, integer, pgTable, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
 
 export const users = pgTable(
 	"users",
@@ -60,6 +60,26 @@ export const roomMembers = pgTable(
 	(table) => [uniqueIndex("room_members_room_user_unique").on(table.roomId, table.userId), uniqueIndex("room_members_user_id_unique").on(table.userId)],
 );
 
+export const emailVerifications = pgTable(
+	"email_verifications",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		purpose: varchar("purpose", { length: 64 }).notNull(),
+		email: varchar("email", { length: 254 }).notNull(),
+		userId: uuid("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+		consumedAt: timestamp("consumed_at", { withTimezone: true }),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		uniqueIndex("email_verifications_token_hash_unique").on(table.tokenHash),
+		index("email_verifications_user_purpose_idx").on(table.userId, table.purpose),
+	],
+);
+
 export const usersRelations = relations(users, ({ one, many }) => ({
 	cat: one(cats),
 	ownedRoom: one(rooms),
@@ -92,7 +112,15 @@ export const roomMembersRelations = relations(roomMembers, ({ one }) => ({
 	}),
 }));
 
+export const emailVerificationsRelations = relations(emailVerifications, ({ one }) => ({
+	user: one(users, {
+		fields: [emailVerifications.userId],
+		references: [users.id],
+	}),
+}));
+
 export type User = typeof users.$inferSelect;
 export type Cat = typeof cats.$inferSelect;
 export type Room = typeof rooms.$inferSelect;
 export type RoomMember = typeof roomMembers.$inferSelect;
+export type EmailVerification = typeof emailVerifications.$inferSelect;

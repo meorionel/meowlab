@@ -1,6 +1,6 @@
 # Meowlab Service API
 
-本文档描述 `apps/service` 第一阶段后端接口。当前阶段包含注册、密码登录、个人猫、房间进入/离开、房间状态查询、WebSocket 实时同步。
+本文档描述 `apps/service` 第一阶段后端接口。当前阶段包含注册、密码登录、忘记密码、个人猫、房间进入/离开、房间状态查询、WebSocket 实时同步。
 
 ## 基础信息
 
@@ -21,6 +21,12 @@ DATABASE_URL=postgres://postgres:postgres@localhost:5432/meowlab
 REDIS_URL=redis://localhost:6379
 JWT_SECRET=replace-with-a-long-random-secret
 NODE_ENV=development
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USER=smtp-user
+SMTP_PASS=smtp-password
+SMTP_FROM="Meowlab <no-reply@example.com>"
+PASSWORD_RESET_URL=http://127.0.0.1:3001/auth/reset-password?token={token}
 ```
 
 CORS 配置：
@@ -28,6 +34,8 @@ CORS 配置：
 - `CORS_ORIGINS`: 允许跨域访问的前端 Origin，多个值用英文逗号分隔。
 - `CORS_ORIGINS=*`: 允许所有 Origin，适合本地开发。
 - `CORS_CREDENTIALS`: 是否允许浏览器携带 credentials，当前接口使用 `Authorization` header，通常保持 `false` 即可。
+- `SMTP_HOST`、`SMTP_PORT`、`SMTP_USER`、`SMTP_PASS`、`SMTP_FROM`: 忘记密码邮件使用的 SMTP 配置；`SMTP_USER`/`SMTP_PASS` 可按邮件服务要求配置。
+- `PASSWORD_RESET_URL`: 重置密码前端地址，必须包含 `{token}` 占位符，服务端会替换为一次性重置 token。
 
 本地前端示例：
 
@@ -59,7 +67,7 @@ GET /health
 
 ## 鉴权
 
-除 `POST /auth/register`、`POST /auth/login` 和 `GET /health` 外，REST API 都需要 JWT。
+除 `POST /auth/register`、`POST /auth/login`、`POST /auth/password/forgot`、`POST /auth/password/reset` 和 `GET /health` 外，REST API 都需要 JWT。
 
 请求头：
 
@@ -131,12 +139,28 @@ type RoomState = {
 };
 ```
 
+邮箱验证：
+
+```ts
+type EmailVerification = {
+	id: string;
+	purpose: "password_reset";
+	email: string;
+	userId: string;
+	tokenHash: string;
+	expiresAt: string;
+	consumedAt: string | null;
+	createdAt: string;
+};
+```
+
 说明：
 
 - 注册时的 `nickname` 会保存为猫名。
 - 房间最多 20 人。
 - 每个用户同一时间只能在一个房间中。
 - 加入新房间时，服务端会先移除旧房间成员关系。
+- 忘记密码 token 只在邮件链接中出现一次，数据库仅保存 SHA-256 哈希。
 
 ## REST API
 
@@ -235,6 +259,68 @@ Content-Type: application/json
 		"id": "0a6d8f96-8189-4f17-aa99-7f736433f7be",
 		"ownerUserId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189"
 	}
+}
+```
+
+### 请求重置密码邮件
+
+```http
+POST /auth/password/forgot
+Content-Type: application/json
+```
+
+请求体：
+
+```json
+{
+	"email": "alice@example.com"
+}
+```
+
+规则：
+
+- `email` 会被 `trim` 并转为小写，必须是合法邮箱，最长 254。
+- 无论邮箱是否存在，都返回 `202`，避免泄露账号是否注册。
+- 如果邮箱存在，服务端会废弃该用户旧的未使用重置 token，创建 30 分钟有效的新 token，并通过 SMTP 发送重置链接。
+- 如果 SMTP 发送失败，服务端会记录错误日志，但接口仍返回 `202`。
+
+响应：
+
+```json
+{
+	"ok": true
+}
+```
+
+### 重置密码
+
+```http
+POST /auth/password/reset
+Content-Type: application/json
+```
+
+请求体：
+
+```json
+{
+	"token": "password-reset-token-from-email",
+	"password": "newPassword123"
+}
+```
+
+规则：
+
+- `token` 必须来自重置密码邮件链接。
+- `password` 长度范围：8 到 128。
+- token 只能使用一次，过期时间为 30 分钟。
+- token 无效、过期或已使用时返回 `400 BAD_REQUEST`。
+- 重置成功后，旧密码不能再登录。
+
+响应：
+
+```json
+{
+	"ok": true
 }
 ```
 

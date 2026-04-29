@@ -5,6 +5,7 @@ import { pool } from "./db/client";
 import { redis } from "./infra/redis";
 import { createAuthRoutes } from "./modules/auth/auth.routes";
 import { createRoomRoutes } from "./modules/rooms/room.routes";
+import { createTestRoutes } from "./modules/test/test.routes";
 import { toHttpError } from "./shared/errors";
 import { RoomWebSocketHub } from "./ws/room-ws-hub";
 import { createRoomWs } from "./ws/room.ws";
@@ -32,6 +33,7 @@ const app = new Elysia()
 	})
 	.get("/health", () => ({ ok: true }))
 	.use(createAuthRoutes(env.JWT_SECRET))
+	.use(createTestRoutes())
 	.use(createRoomRoutes(env.JWT_SECRET, hub))
 	.use(createRoomWs(env.JWT_SECRET, hub))
 	.listen({ hostname: env.HOST, port: env.PORT });

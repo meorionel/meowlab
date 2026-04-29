@@ -20,6 +20,20 @@ const registerBodySchema = z.object({
 	nickname: z.string().trim().min(1).max(64),
 });
 
+const forgotPasswordBodySchema = z.object({
+	email: z
+		.string()
+		.trim()
+		.email()
+		.max(254)
+		.transform((email) => email.toLowerCase()),
+});
+
+const resetPasswordBodySchema = z.object({
+	token: z.string().trim().min(1).max(512),
+	password: z.string().min(8).max(128),
+});
+
 export function createAuthRoutes(jwtSecret: string) {
 	const authService = new AuthService();
 
@@ -34,5 +48,15 @@ export function createAuthRoutes(jwtSecret: string) {
 		.post("/login", async ({ body, jwt }) => {
 			const input = loginBodySchema.parse(body);
 			return authService.login(input, jwt);
+		})
+		.post("/password/forgot", async ({ body, set }) => {
+			const input = forgotPasswordBodySchema.parse(body);
+			const result = await authService.forgotPassword(input);
+			set.status = 202;
+			return result;
+		})
+		.post("/password/reset", async ({ body }) => {
+			const input = resetPasswordBodySchema.parse(body);
+			return authService.resetPassword(input);
 		});
 }
