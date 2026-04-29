@@ -1,0 +1,171 @@
+.page {
+	min-height: 100vh;
+	padding: 24px;
+}
+
+.shell {
+	display: flex;
+	min-height: calc(100vh - 48px);
+	flex-direction: column;
+	gap: 16px;
+}
+
+.header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	border: 3px solid #23411f;
+	background: #f7ffe8;
+	padding: 16px;
+	box-shadow:
+		0 6px 0 #23411f,
+		inset 0 0 0 3px rgba(255, 255, 255, 0.65);
+}
+
+.title {
+	margin: 0;
+	color: #315227;
+	font-size: 32px;
+	line-height: 1.1;
+}
+
+.subtitle {
+	margin: 8px 0 0;
+	color: #45683a;
+	font-size: 18px;
+	line-height: 1.4;
+}
+
+.stats {
+	display: grid;
+	min-width: 104px;
+	place-items: center;
+	border: 3px solid #23411f;
+	background: #ffd166;
+	padding: 8px 14px;
+	color: #23411f;
+	box-shadow: 0 4px 0 #23411f;
+}
+
+.controls {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 12px;
+	border: 3px solid #23411f;
+	background: #f7ffe8;
+	padding: 14px;
+	box-shadow:
+		0 6px 0 #23411f,
+		inset 0 0 0 3px rgba(255, 255, 255, 0.65);
+}
+
+.control {
+	display: grid;
+	gap: 8px;
+	color: #315227;
+}
+
+.control span {
+	font-size: 14px;
+	line-height: 1;
+}
+
+.control strong {
+	font-size: 24px;
+	line-height: 1;
+}
+
+.control input {
+	width: 100%;
+	accent-color: #4ecdc4;
+	cursor: var(--game-cursor-interactive), pointer;
+}
+
+.actions {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+}
+
+.button {
+	border: 3px solid #23411f;
+	background: #ffd166;
+	color: #23411f;
+	font-size: 18px;
+	line-height: 1;
+	padding: 10px 12px;
+	box-shadow: 0 4px 0 #23411f;
+	transition:
+		transform 120ms ease,
+		box-shadow 120ms ease,
+		background 120ms ease;
+}
+
+.button:hover {
+	background: #ffe08f;
+	transform: translateY(-1px);
+	box-shadow: 0 5px 0 #23411f;
+}
+
+.button:active {
+	transform: translateY(3px);
+	box-shadow: 0 1px 0 #23411f;
+}
+
+.stats span {
+	font-size: 14px;
+	line-height: 1;
+}
+
+.stats strong {
+	font-size: 34px;
+	line-height: 1;
+}
+
+.canvasHost {
+	position: relative;
+	min-height: 360px;
+	flex: 1;
+	overflow: hidden;
+	border: 3px solid #23411f;
+	background: #17212b;
+	box-shadow: 0 6px 0 #23411f;
+}
+
+.canvas {
+	display: block;
+	height: 100%;
+	width: 100%;
+}
+
+@media (max-width: 640px) {
+	.page {
+		padding: 12px;
+	}
+
+	.shell {
+		min-height: calc(100vh - 24px);
+	}
+
+	.header {
+		align-items: stretch;
+		flex-direction: column;
+	}
+
+	.controls {
+		grid-template-columns: 1fr;
+	}
+
+	.title {
+		font-size: 26px;
+	}
+
+	.subtitle {
+		font-size: 16px;
+	}
+
+	.stats {
+		width: 100%;
+	}
+}
