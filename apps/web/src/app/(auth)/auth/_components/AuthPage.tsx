@@ -2,11 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ApiError } from "../../shared/api/http";
-import { authStorage } from "../../shared/storage/authStorage";
-import { login, register } from "./api";
-import { LoginPanel } from "./LoginPanel";
-import type { LoginRequest, RegisterRequest } from "./types";
+import { login, register } from "@/shared/api/auth";
+import { ApiError } from "@/shared/api/http";
+import type { LoginRequest, RegisterRequest } from "@/shared/api/types";
+import { authStorage } from "@/shared/storage/authStorage";
+
+import { AuthPanel } from "./AuthPanel";
 
 const getErrorMessage = (error: unknown, fallback: string) => {
 	if (error instanceof ApiError) {
@@ -20,7 +21,7 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 	return fallback;
 };
 
-export const LoginPage = () => {
+export const AuthPage = () => {
 	const router = useRouter();
 	const [isLoggingIn, setIsLoggingIn] = useState(false);
 	const [mode, setMode] = useState<"login" | "register">("login");
@@ -112,5 +113,5 @@ export const LoginPage = () => {
 		}
 	};
 
-	return <LoginPanel error={error} notice={notice} isLoading={isLoggingIn} mode={mode} onModeChange={handleModeChange} onLogin={handleLogin} onRegister={handleRegister} />;
+	return <AuthPanel error={error} notice={notice} isLoading={isLoggingIn} mode={mode} onModeChange={handleModeChange} onLogin={handleLogin} onRegister={handleRegister} />;
 };

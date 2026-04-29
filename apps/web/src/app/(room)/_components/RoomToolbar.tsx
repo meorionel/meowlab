@@ -2,8 +2,8 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { FormEvent, useState } from "react";
-import { cn } from "../../shared/utils/cn";
-import type { RoomListItem, RoomSocketStatus } from "./types";
+import type { RoomListItem, RoomSocketStatus } from "@/shared/api/types";
+import { cn } from "@/shared/utils/cn";
 
 type RoomToolbarProps = {
 	currentUsername: string;

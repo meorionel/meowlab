@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { RoomMember, RoomState } from "./types";
+import type { RoomMember, RoomState } from "@/shared/api/types";
 
 type PixiModule = typeof import("pixi.js");
 type PixiContainer = import("pixi.js").Container;

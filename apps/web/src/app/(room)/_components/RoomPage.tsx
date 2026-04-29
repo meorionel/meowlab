@@ -3,17 +3,17 @@
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { ApiError } from "../../shared/api/http";
-import { authStorage } from "../../shared/storage/authStorage";
-import checkerboardStyles from "../../shared/styles/checkerboard.module.css";
-import type { Room, User } from "../../shared/types/api";
-import { getMe } from "../auth/api";
-import { getRoom, joinRoom, leaveRoom, listRooms } from "./api";
+import { getMe } from "@/shared/api/auth";
+import { ApiError } from "@/shared/api/http";
+import { getRoom, joinRoom, leaveRoom, listRooms } from "@/shared/api/rooms";
+import type { Room, RoomListItem, RoomState, User } from "@/shared/api/types";
+import { authStorage } from "@/shared/storage/authStorage";
+import checkerboardStyles from "@/shared/styles/checkerboard.module.css";
+
 import { RoomCanvas } from "./RoomCanvas";
 import styles from "./RoomPage.module.css";
 import { RoomToolbar } from "./RoomToolbar";
-import type { RoomListItem, RoomState } from "./types";
-import { useRoomSocket } from "./useRoomSocket";
+import { useRoomSocket } from "../_hooks/useRoomSocket";
 
 const DEBUG_LOADING_STORAGE_KEY = "meowlab.debug.isLoading";
 
@@ -77,7 +77,7 @@ export const RoomPage = () => {
 		setRooms([]);
 		setIsRoomDrawerOpen(false);
 		setError("Login expired. Please enter again.");
-		router.replace("/login");
+		router.replace("/auth");
 	}, [router]);
 
 	const applyRoomState = useCallback((state: RoomState) => {
@@ -116,7 +116,7 @@ export const RoomPage = () => {
 			const storedToken = authStorage.getToken();
 			if (!storedToken) {
 				setIsBooting(false);
-				router.replace("/login");
+				router.replace("/auth");
 				return;
 			}
 
@@ -188,7 +188,7 @@ export const RoomPage = () => {
 		setRooms([]);
 		setIsRoomDrawerOpen(false);
 		setError(null);
-		router.replace("/login");
+		router.replace("/auth");
 	};
 
 	const handleOpenRooms = () => {

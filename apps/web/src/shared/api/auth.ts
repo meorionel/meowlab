@@ -1,4 +1,4 @@
-import { http } from "../../shared/api/http";
+import { http } from "./http";
 import type { AuthSession, LoginRequest, MeResponse, RegisterRequest, RegisterResponse } from "./types";
 
 export const login = (body: LoginRequest) => http.post<AuthSession>("/auth/login", body, { token: null });

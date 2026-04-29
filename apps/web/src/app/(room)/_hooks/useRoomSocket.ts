@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
-import { env } from "../../config/env";
-import type { RoomSocketStatus, RoomState, ServerRoomMessage } from "./types";
+import { env } from "@/config/env";
+import type { RoomSocketStatus, RoomState, ServerRoomMessage } from "@/shared/api/types";
 
 type UseRoomSocketOptions = {
 	token: string | null;

@@ -1,36 +1,43 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MeowLab Web
 
-## Getting Started
+Next.js App Router frontend for MeowLab.
 
-First, run the development server:
+## Routes
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- `/` renders the room experience.
+- `/auth` renders the login and registration flow.
+- `/login` is intentionally not kept as a compatibility route.
+
+## Project Structure
+
+Application code lives under `src`, while Next.js config, package metadata, environment examples, and `public` assets stay in the app root.
+
+```text
+src/
+  app/
+    (auth)/auth/        Auth route and route-private UI
+    (room)/             Room route and route-private UI
+    globals.css
+    layout.tsx
+  config/               Runtime configuration helpers
+  shared/
+    api/                HTTP client, API methods, and wire types
+    storage/            Browser storage helpers
+    styles/             Shared CSS modules
+    utils/              Shared utilities
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Route-specific components, hooks, and CSS modules are colocated inside their App Router segment using private folders such as `_components` and `_hooks`. Cross-route code should go in `src/shared`, and imports should use the `@/*` alias, which resolves to `src/*`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Development
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+bun --filter web dev
+```
 
-## Learn More
+## Verification
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+bun --filter web lint
+bun --filter web build
+```

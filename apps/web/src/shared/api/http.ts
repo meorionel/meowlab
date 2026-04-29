@@ -1,6 +1,7 @@
-import { env } from "../../config/env";
+import { env } from "@/config/env";
+
 import { authStorage } from "../storage/authStorage";
-import type { ApiErrorBody } from "../types/api";
+import type { ApiErrorBody } from "./types";
 
 type HttpMethod = "GET" | "POST";
 

@@ -1,4 +1,4 @@
-import { http } from "../../shared/api/http";
+import { http } from "./http";
 import type { RoomListItem, RoomState } from "./types";
 
 export const listRooms = (token: string) => http.get<RoomListItem[]>("/rooms/", { token });

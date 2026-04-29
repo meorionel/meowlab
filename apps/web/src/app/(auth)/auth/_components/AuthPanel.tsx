@@ -3,15 +3,16 @@
 import { motion } from "framer-motion";
 import Image from "next/image";
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import checkerboardStyles from "../../shared/styles/checkerboard.module.css";
-import styles from "./LoginPanel.module.css";
+import type { LoginRequest, RegisterRequest } from "@/shared/api/types";
+import checkerboardStyles from "@/shared/styles/checkerboard.module.css";
+
+import styles from "./AuthPanel.module.css";
 import { PixiHorizontalStretchImage } from "./PixiHorizontalStretchImage";
 import { PixiNineSliceCard } from "./PixiNineSliceCard";
-import type { LoginRequest, RegisterRequest } from "./types";
 
 type AuthMode = "login" | "register";
 
-type LoginPanelProps = {
+type AuthPanelProps = {
 	error?: string | null;
 	notice?: string | null;
 	isLoading?: boolean;
@@ -33,7 +34,7 @@ const emptyRegisterValues: RegisterRequest = {
 	nickname: "",
 };
 
-export const LoginPanel = ({ error, notice, isLoading = false, mode, onModeChange, onLogin, onRegister }: LoginPanelProps) => {
+export const AuthPanel = ({ error, notice, isLoading = false, mode, onModeChange, onLogin, onRegister }: AuthPanelProps) => {
 	const [loginValues, setLoginValues] = useState<LoginRequest>(emptyLoginValues);
 	const [registerValues, setRegisterValues] = useState<RegisterRequest>(emptyRegisterValues);
 
