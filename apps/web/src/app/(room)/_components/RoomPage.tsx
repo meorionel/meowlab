@@ -2,7 +2,7 @@
 
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getMe } from "@/shared/api/auth";
 import { ApiError } from "@/shared/api/http";
 import { getRoom, joinRoom, leaveRoom, listRooms } from "@/shared/api/rooms";
@@ -13,8 +13,6 @@ import { RoomCanvas } from "./RoomCanvas";
 import styles from "./RoomPage.module.css";
 import { RoomToolbar } from "./RoomToolbar";
 import { useRoomSocket } from "../_hooks/useRoomSocket";
-
-const DEBUG_LOADING_STORAGE_KEY = "meowlab.debug.isLoading";
 
 const getErrorMessage = (error: unknown, fallback: string) => {
 	if (error instanceof ApiError) {
@@ -28,31 +26,6 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 	return fallback;
 };
 
-const getDebugLoading = () => {
-	if (typeof window === "undefined") {
-		return false;
-	}
-
-	return window.localStorage.getItem(DEBUG_LOADING_STORAGE_KEY) === "true";
-};
-
-const subscribeDebugLoading = (onStoreChange: () => void) => {
-	if (typeof window === "undefined") {
-		return () => {};
-	}
-
-	const handleStorage = (event: StorageEvent) => {
-		if (event.key === DEBUG_LOADING_STORAGE_KEY) {
-			onStoreChange();
-		}
-	};
-
-	window.addEventListener("storage", handleStorage);
-	return () => window.removeEventListener("storage", handleStorage);
-};
-
-const getServerDebugLoading = () => false;
-
 export const RoomPage = () => {
 	const router = useRouter();
 	const [token, setToken] = useState<string | null>(null);
@@ -65,9 +38,8 @@ export const RoomPage = () => {
 	const [isJoining, setIsJoining] = useState(false);
 	const [isLoadingRooms, setIsLoadingRooms] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const isDebugLoading = useSyncExternalStore(subscribeDebugLoading, getDebugLoading, getServerDebugLoading);
 
-	const handleTokenExpired = useCallback(() => {
+	const clearSessionState = useCallback(() => {
 		authStorage.clear();
 		setToken(null);
 		setCurrentUser(null);
@@ -75,9 +47,13 @@ export const RoomPage = () => {
 		setRoomState(null);
 		setRooms([]);
 		setIsRoomDrawerOpen(false);
+	}, []);
+
+	const handleTokenExpired = useCallback(() => {
+		clearSessionState();
 		setError("Login expired. Please enter again.");
 		router.replace("/auth");
-	}, [router]);
+	}, [clearSessionState, router]);
 
 	const applyRoomState = useCallback((state: RoomState) => {
 		setRoomState(state);
@@ -132,8 +108,9 @@ export const RoomPage = () => {
 				if (restoreError instanceof ApiError && restoreError.status === 401) {
 					handleTokenExpired();
 				} else {
-					authStorage.clear();
+					clearSessionState();
 					setError(getErrorMessage(restoreError, "Failed to restore session."));
+					router.replace("/auth");
 				}
 			} finally {
 				setIsBooting(false);
@@ -141,7 +118,7 @@ export const RoomPage = () => {
 		};
 
 		void restoreSession();
-	}, [applyRoomState, handleTokenExpired, loadRooms, router]);
+	}, [applyRoomState, clearSessionState, handleTokenExpired, loadRooms, router]);
 
 	const handleJoinRoom = async (roomId: string) => {
 		const nextRoomId = roomId.trim();
@@ -179,13 +156,7 @@ export const RoomPage = () => {
 			void leaveRoom(token).catch(() => {});
 		}
 
-		authStorage.clear();
-		setToken(null);
-		setCurrentUser(null);
-		setCurrentRoom(null);
-		setRoomState(null);
-		setRooms([]);
-		setIsRoomDrawerOpen(false);
+		clearSessionState();
 		setError(null);
 		router.replace("/auth");
 	};
@@ -228,7 +199,7 @@ export const RoomPage = () => {
 
 	const membersCount = roomState?.members.length ?? 0;
 
-	if (isBooting || isDebugLoading) {
+	if (isBooting) {
 		return (
 			<div className="flex min-h-dvh items-center justify-center">
 				<span className={styles.loadingText}>loading meowlab...</span>
@@ -238,9 +209,14 @@ export const RoomPage = () => {
 
 	if (!token || !currentUser || !currentRoom) {
 		return (
-			<div className="flex min-h-dvh items-center justify-center">
-				<span className={styles.loadingText}>loading meowlab...</span>
-			</div>
+			<main className="flex min-h-dvh items-center justify-center px-4">
+				<section className="game-panel max-w-md rounded-lg p-6 text-center">
+					<p className="text-3xl text-[#23411f]">{error ?? "Please log in to enter MeowLab."}</p>
+					<button type="button" className="game-button mt-5 rounded-md px-5 py-2 text-2xl" onClick={() => router.replace("/auth")}>
+						go to login
+					</button>
+				</section>
+			</main>
 		);
 	}
 
