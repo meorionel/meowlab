@@ -1,0 +1,173 @@
+.menuShell {
+	position: fixed;
+	top: 72px;
+	right: 12px;
+	z-index: 40;
+	width: min(380px, calc(100vw - 24px));
+	max-height: calc(100dvh - 96px);
+}
+
+.menuCard {
+	color: #6f513b;
+}
+
+.menuContent {
+	display: flex;
+	max-height: calc(100dvh - 96px);
+	min-height: 360px;
+	flex-direction: column;
+}
+
+.closeButton {
+	top: -20px;
+	right: -12px;
+}
+
+.statTile,
+.roomButton,
+.emptyRooms,
+.roomInput {
+	border: 3px solid #b78a62;
+	background: #f6e0b8;
+	box-shadow: inset 0 0 0 3px rgba(255, 247, 218, 0.55);
+}
+
+.statTile {
+	min-width: 0;
+	padding: 8px 12px;
+}
+
+.roomList {
+	min-height: 0;
+	flex: 1;
+	margin-top: 12px;
+	padding-right: 4px;
+	overflow-y: auto;
+}
+
+.roomList > * + * {
+	margin-top: 8px;
+}
+
+.roomButton {
+	width: 100%;
+	padding: 8px 12px;
+	text-align: left;
+	transition:
+		filter 120ms ease,
+		transform 120ms ease;
+}
+
+.roomButton:hover:not(:disabled) {
+	filter: brightness(1.04);
+	transform: translateY(-1px);
+}
+
+.roomButton:disabled {
+	cursor: var(--game-cursor), not-allowed;
+	opacity: 0.74;
+}
+
+.currentRoomButton {
+	background: #e8d69a;
+}
+
+.emptyRooms {
+	padding: 20px 12px;
+	color: #9b764f;
+	font-size: 1.5rem;
+	line-height: 2rem;
+	text-align: center;
+}
+
+.joinForm {
+	margin-top: 16px;
+	padding-top: 14px;
+	border-top: 3px solid #b78a62;
+}
+
+.joinForm > * + * {
+	margin-top: 12px;
+}
+
+.roomInput {
+	width: 100%;
+	padding: 8px 12px;
+	color: #6f513b;
+	font: inherit;
+	font-size: 1.5rem;
+	line-height: 2rem;
+	outline: none;
+}
+
+.roomInput::placeholder {
+	color: rgba(155, 118, 79, 0.65);
+}
+
+.roomInput:focus {
+	filter: brightness(1.04);
+}
+
+.textButton,
+.actionButton {
+	border: 3px solid #b78a62;
+	background: #e8d69a;
+	box-shadow: inset 0 0 0 3px rgba(255, 247, 218, 0.45);
+	color: #6f513b;
+	transition:
+		filter 120ms ease,
+		transform 120ms ease;
+}
+
+.textButton {
+	padding: 4px 12px;
+	font-size: 1.25rem;
+	line-height: 1.75rem;
+}
+
+.actionButton {
+	padding: 8px 14px;
+	font-size: 1.5rem;
+	line-height: 2rem;
+}
+
+.textButton:hover:not(:disabled),
+.actionButton:hover:not(:disabled) {
+	filter: brightness(1.05);
+	transform: translateY(-1px);
+}
+
+.textButton:disabled,
+.actionButton:disabled {
+	cursor: var(--game-cursor), not-allowed;
+	opacity: 0.65;
+}
+
+.errorMessage {
+	margin-top: 12px;
+	border: 2px solid #9d2f28;
+	background: #ffe7df;
+	padding: 8px 12px;
+	color: #9d2f28;
+	font-size: 1.25rem;
+	line-height: 1.75rem;
+}
+
+@media (max-width: 480px) {
+	.menuShell {
+		top: 76px;
+		right: 10px;
+		width: calc(100vw - 20px);
+		max-height: calc(100dvh - 92px);
+	}
+
+	.menuContent {
+		max-height: calc(100dvh - 92px);
+		padding: 24px 20px 20px;
+	}
+
+	.closeButton {
+		top: -18px;
+		right: -10px;
+	}
+}
