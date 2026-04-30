@@ -1,0 +1,62 @@
+.button {
+	position: relative;
+	display: grid;
+	width: var(--pixel-button-width);
+	height: var(--pixel-button-height);
+	place-items: center;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	transform-origin: center bottom;
+	transition: transform 120ms ease;
+}
+
+.buttonSprite {
+	position: absolute;
+	inset: 0;
+	display: block;
+	width: var(--pixel-button-width);
+	height: var(--pixel-button-height);
+	background-image: var(--pixel-button-src);
+	background-position: var(--pixel-button-x) var(--pixel-button-y);
+	background-repeat: no-repeat;
+	background-size: var(--pixel-button-bg-width) var(--pixel-button-bg-height);
+	image-rendering: pixelated;
+}
+
+.innerIcon {
+	position: relative;
+	z-index: 1;
+	display: block;
+	width: var(--pixel-inner-icon-width);
+	height: var(--pixel-inner-icon-height);
+	background-image: var(--pixel-inner-icon-src);
+	background-position: var(--pixel-inner-icon-x) var(--pixel-inner-icon-y);
+	background-repeat: no-repeat;
+	background-size: var(--pixel-inner-icon-bg-width) var(--pixel-inner-icon-bg-height);
+	image-rendering: pixelated;
+	transform: scale(var(--pixel-inner-icon-scale));
+}
+
+.button:disabled {
+	cursor: var(--game-cursor), not-allowed;
+	filter: saturate(0.7);
+	opacity: 0.72;
+}
+
+.nudge:active:not(:disabled) {
+	transform: translateY(2px);
+}
+
+.scale:hover:not(:disabled) {
+	transform: scale(1.08);
+}
+
+.scale:active:not(:disabled) {
+	transform: scale(0.96);
+}
+
+.button:active:not(:disabled) .buttonSprite,
+.scale:hover:not(:disabled) .buttonSprite {
+	background-position: var(--pixel-button-active-x) var(--pixel-button-active-y);
+}

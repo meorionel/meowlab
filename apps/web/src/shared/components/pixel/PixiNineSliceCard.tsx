@@ -7,7 +7,7 @@ type PixiApplication = import("pixi.js").Application;
 type PixiNineSliceSprite = import("pixi.js").NineSliceSprite;
 type PixiTexture = import("pixi.js").Texture;
 
-type PixiNineSliceCardProps = {
+export type PixiNineSliceCardProps = {
 	bottomHeight?: number;
 	className?: string;
 	leftWidth?: number;

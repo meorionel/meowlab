@@ -7,6 +7,7 @@ import { getMe } from "@/shared/api/auth";
 import { ApiError } from "@/shared/api/http";
 import { getRoom, joinRoom, leaveRoom, listRooms } from "@/shared/api/rooms";
 import type { Room, RoomListItem, RoomState, User } from "@/shared/api/types";
+import { PixelIconButton } from "@/shared/components/pixel";
 import { authStorage } from "@/shared/storage/authStorage";
 
 import { RoomCanvas } from "./RoomCanvas";
@@ -227,15 +228,14 @@ export const RoomPage = () => {
 			</motion.section>
 
 			<div className="absolute right-3 top-3 z-20 flex items-center gap-2 sm:right-5 sm:top-5">
-				<button
+				<PixelIconButton
 					type="button"
 					onClick={handleOpenRooms}
-					className={styles.roomButton}
 					aria-label="open rooms"
+					spriteName="house_button.png"
+					spritePath="/game/ui/button"
 					title="rooms"
-				>
-					<span className={styles.roomButtonIcon} aria-hidden="true" />
-				</button>
+				/>
 			</div>
 
 			<RoomToolbar

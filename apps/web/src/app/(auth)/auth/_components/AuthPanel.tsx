@@ -1,13 +1,12 @@
 "use client";
 
-import { motion } from "framer-motion";
 import Image from "next/image";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import type { LoginRequest, RegisterRequest } from "@/shared/api/types";
+import { PixelCard, PixelIconButton, PixelTextButton } from "@/shared/components/pixel";
 
 import styles from "./AuthPanel.module.css";
 import { PixiHorizontalStretchImage } from "./PixiHorizontalStretchImage";
-import { PixiNineSliceCard } from "./PixiNineSliceCard";
 
 type AuthMode = "login" | "register";
 
@@ -62,146 +61,116 @@ export const AuthPanel = ({ error, notice, isLoading = false, mode, onModeChange
 
 	return (
 		<div className="flex min-h-dvh items-center justify-center px-5 py-10">
-			<motion.div
-				initial={{ opacity: 0, y: 16, scale: 0.98 }}
-				animate={{ opacity: 1, y: 0, scale: 1 }}
-				transition={{ duration: 0.28, ease: "easeOut" }}
+			<PixelCard
 				className={`${styles.loginCard} w-full max-w-md p-6 sm:p-8`}
+				contentClassName={styles.loginCardContent}
 			>
-				<PixiNineSliceCard className={styles.loginCardFrame} />
-				<div className={styles.loginCardContent}>
-					<div className="mb-8 text-center">
-						<h1 className="pixel-title text-4xl leading-tight sm:text-5xl">MeowLab</h1>
-					</div>
-
-					<div className={styles.modeSwitch} role="tablist" aria-label="登录方式">
-						<button
-							type="button"
-							className={`${styles.modeButton} ${mode === "login" ? styles.modeButtonActive : ""}`}
-							onClick={() => onModeChange("login")}
-							aria-selected={mode === "login"}
-							disabled={isLoading}
-							role="tab"
-						>
-							<PixiNineSliceCard
-								className={styles.modeButtonFrame}
-								textureSrc="/game/ui/card1.png"
-								textureWidth={32}
-								textureHeight={32}
-								sourceX={mode === "login" ? 32 : 0}
-								leftWidth={6}
-								rightWidth={6}
-								topHeight={6}
-								bottomHeight={6}
-								minWidth={32}
-								minHeight={32}
-							/>
-							<span className={styles.modeButtonText}>登录</span>
-						</button>
-						<button
-							type="button"
-							className={`${styles.modeButton} ${mode === "register" ? styles.modeButtonActive : ""}`}
-							onClick={() => onModeChange("register")}
-							aria-selected={mode === "register"}
-							disabled={isLoading}
-							role="tab"
-						>
-							<PixiNineSliceCard
-								className={styles.modeButtonFrame}
-								textureSrc="/game/ui/card1.png"
-								textureWidth={32}
-								textureHeight={32}
-								sourceX={mode === "register" ? 32 : 0}
-								leftWidth={6}
-								rightWidth={6}
-								topHeight={6}
-								bottomHeight={6}
-								minWidth={32}
-								minHeight={32}
-							/>
-							<span className={styles.modeButtonText}>注册</span>
-						</button>
-					</div>
-
-					<form onSubmit={handleSubmit} className={styles.loginForm}>
-						{mode === "login" ? (
-							<>
-								<PixelInput
-									value={loginValues.identifier}
-									onChange={updateLoginValue("identifier")}
-									placeholder="邮箱或用户名"
-									ariaLabel="邮箱或用户名"
-									autoComplete="username"
-									maxLength={254}
-									showCat
-									disabled={isLoading}
-								/>
-								<PixelInput
-									value={loginValues.password}
-									onChange={updateLoginValue("password")}
-									placeholder="密码"
-									ariaLabel="密码"
-									autoComplete="current-password"
-									maxLength={128}
-									type="password"
-									disabled={isLoading}
-								/>
-							</>
-						) : (
-							<>
-								<PixelInput
-									value={registerValues.email}
-									onChange={updateRegisterValue("email")}
-									placeholder="邮箱"
-									ariaLabel="邮箱"
-									autoComplete="email"
-									maxLength={254}
-									type="email"
-									showCat
-									disabled={isLoading}
-								/>
-								<PixelInput
-									value={registerValues.username}
-									onChange={updateRegisterValue("username")}
-									placeholder="用户名"
-									ariaLabel="用户名"
-									autoComplete="username"
-									maxLength={64}
-									disabled={isLoading}
-								/>
-								<PixelInput
-									value={registerValues.nickname}
-									onChange={updateRegisterValue("nickname")}
-									placeholder="小猫名字"
-									ariaLabel="小猫名字"
-									autoComplete="off"
-									maxLength={64}
-									disabled={isLoading}
-								/>
-								<PixelInput
-									value={registerValues.password}
-									onChange={updateRegisterValue("password")}
-									placeholder="密码"
-									ariaLabel="密码"
-									autoComplete="new-password"
-									maxLength={128}
-									type="password"
-									disabled={isLoading}
-								/>
-							</>
-						)}
-
-						<div className={styles.messageSlot}>
-							{notice ? <p className={styles.loginNotice}>{notice}</p> : null}
-							{error ? <p className={styles.loginError}>{error}</p> : null}
-						</div>
-
-						<button disabled={isLoading} className={styles.arrowButton} type="submit" aria-label={isLoading ? "提交中" : mode === "login" ? "登录" : "注册"}>
-							<span className={styles.arrowButtonIcon} aria-hidden="true" />
-						</button>
-					</form>
+				<div className="mb-8 text-center">
+					<h1 className="pixel-title text-4xl leading-tight sm:text-5xl">MeowLab</h1>
 				</div>
-			</motion.div>
+
+				<div className={styles.modeSwitch} role="tablist" aria-label="登录方式">
+					<PixelTextButton
+						active={mode === "login"}
+						aria-selected={mode === "login"}
+						disabled={isLoading}
+						onClick={() => onModeChange("login")}
+						role="tab"
+						text="登录"
+					/>
+					<PixelTextButton
+						active={mode === "register"}
+						aria-selected={mode === "register"}
+						disabled={isLoading}
+						onClick={() => onModeChange("register")}
+						role="tab"
+						text="注册"
+					/>
+				</div>
+
+				<form onSubmit={handleSubmit} className={styles.loginForm}>
+					{mode === "login" ? (
+						<>
+							<PixelInput
+								value={loginValues.identifier}
+								onChange={updateLoginValue("identifier")}
+								placeholder="邮箱或用户名"
+								ariaLabel="邮箱或用户名"
+								autoComplete="username"
+								maxLength={254}
+								showCat
+								disabled={isLoading}
+							/>
+							<PixelInput
+								value={loginValues.password}
+								onChange={updateLoginValue("password")}
+								placeholder="密码"
+								ariaLabel="密码"
+								autoComplete="current-password"
+								maxLength={128}
+								type="password"
+								disabled={isLoading}
+							/>
+						</>
+					) : (
+						<>
+							<PixelInput
+								value={registerValues.email}
+								onChange={updateRegisterValue("email")}
+								placeholder="邮箱"
+								ariaLabel="邮箱"
+								autoComplete="email"
+								maxLength={254}
+								type="email"
+								showCat
+								disabled={isLoading}
+							/>
+							<PixelInput
+								value={registerValues.username}
+								onChange={updateRegisterValue("username")}
+								placeholder="用户名"
+								ariaLabel="用户名"
+								autoComplete="username"
+								maxLength={64}
+								disabled={isLoading}
+							/>
+							<PixelInput
+								value={registerValues.nickname}
+								onChange={updateRegisterValue("nickname")}
+								placeholder="小猫名字"
+								ariaLabel="小猫名字"
+								autoComplete="off"
+								maxLength={64}
+								disabled={isLoading}
+							/>
+							<PixelInput
+								value={registerValues.password}
+								onChange={updateRegisterValue("password")}
+								placeholder="密码"
+								ariaLabel="密码"
+								autoComplete="new-password"
+								maxLength={128}
+								type="password"
+								disabled={isLoading}
+							/>
+						</>
+					)}
+
+					<div className={styles.messageSlot}>
+						{notice ? <p className={styles.loginNotice}>{notice}</p> : null}
+						{error ? <p className={styles.loginError}>{error}</p> : null}
+					</div>
+
+					<PixelIconButton
+						aria-label={isLoading ? "提交中" : mode === "login" ? "登录" : "注册"}
+						className={styles.submitButton}
+						disabled={isLoading}
+						spriteName="arrow_right.png"
+						spritePath="/game/ui/button"
+						type="submit"
+					/>
+				</form>
+			</PixelCard>
 		</div>
 	);
 };

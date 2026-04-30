@@ -1,26 +1,10 @@
 .loginCard {
-	position: relative;
-	isolation: isolate;
-}
-
-.loginCardFrame {
-	position: absolute;
-	inset: 0;
-	z-index: 0;
-	pointer-events: none;
-}
-
-.loginCardFrame canvas {
-	display: block;
-	image-rendering: pixelated;
+	color: #e9eeac;
 }
 
 .loginCardContent {
-	position: relative;
-	z-index: 1;
 	min-height: 280px;
 	padding: 24px;
-	color: #e9eeac;
 }
 
 .modeSwitch {
@@ -30,46 +14,6 @@
 	margin: 0 auto 22px;
 	max-width: 280px;
 	min-height: 42px;
-}
-
-.modeButton {
-	position: relative;
-	isolation: isolate;
-	min-height: 40px;
-	border: 0;
-	background: transparent;
-	color: #8d6748;
-	font: inherit;
-	font-size: 1rem;
-	line-height: 1;
-	transition: transform 80ms ease;
-}
-
-.modeButtonActive {
-	color: #6f513b;
-	transform: translateY(2px);
-}
-
-.modeButtonFrame {
-	position: absolute;
-	inset: 0;
-	z-index: -1;
-	pointer-events: none;
-}
-
-.modeButtonFrame canvas {
-	display: block;
-	image-rendering: pixelated;
-}
-
-.modeButtonText {
-	position: relative;
-	z-index: 1;
-}
-
-.modeButton:disabled {
-	cursor: var(--game-cursor), not-allowed;
-	opacity: 0.72;
 }
 
 .loginForm {
@@ -164,41 +108,8 @@
 	line-height: 1.25;
 }
 
-.arrowButton {
-	display: grid;
-	width: 64px;
-	height: 64px;
+.submitButton {
 	align-self: flex-end;
-	place-items: center;
-	padding: 0;
-	border: 0;
-	background: transparent;
-	transition: transform 80ms ease;
-}
-
-.arrowButtonIcon {
-	display: block;
-	width: 64px;
-	height: 64px;
-	background-image: url("/game/ui/button/arrow_right.png");
-	background-position: 0 0;
-	background-repeat: no-repeat;
-	background-size: 128px 64px;
-	image-rendering: pixelated;
-}
-
-.arrowButton:disabled {
-	cursor: var(--game-cursor), not-allowed;
-	filter: saturate(0.7);
-	opacity: 0.72;
-}
-
-.arrowButton:active:not(:disabled) {
-	transform: translateY(2px);
-}
-
-.arrowButton:active:not(:disabled) .arrowButtonIcon {
-	background-position: -64px 0;
 }
 
 @media (max-width: 430px) {

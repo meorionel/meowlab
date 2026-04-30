@@ -1,0 +1,21 @@
+.card {
+	position: relative;
+	isolation: isolate;
+}
+
+.frame {
+	position: absolute;
+	inset: 0;
+	z-index: 0;
+	pointer-events: none;
+}
+
+.frame canvas {
+	display: block;
+	image-rendering: pixelated;
+}
+
+.content {
+	position: relative;
+	z-index: 1;
+}
