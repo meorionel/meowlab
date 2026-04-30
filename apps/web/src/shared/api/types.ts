@@ -55,6 +55,11 @@ export type CatPosition = {
 	y: number;
 };
 
+export type RoomMap = {
+	tileSize: number;
+	terrain: Array<Array<string | null>>;
+};
+
 export type RoomMember = {
 	userId: string;
 	username: string;
@@ -65,6 +70,7 @@ export type RoomMember = {
 export type RoomState = {
 	roomId: string;
 	ownerUserId: string;
+	map: RoomMap;
 	members: RoomMember[];
 };
 

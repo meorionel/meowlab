@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { RoomMember, RoomState } from "@/shared/api/types";
+import type { RoomMap, RoomMember, RoomState } from "@/shared/api/types";
 
 type PixiModule = typeof import("pixi.js");
 type PixiContainer = import("pixi.js").Container;
@@ -21,6 +21,13 @@ type CanvasPosition = {
 	y: number;
 };
 
+type RoomViewport = {
+	x: number;
+	y: number;
+	scale: number;
+	tileSize: number;
+};
+
 type CatDirection = "south" | "north" | "west" | "east";
 type CatAction = "idle" | "walk";
 type CatAnimationState = {
@@ -31,8 +38,9 @@ type CatAnimationState = {
 };
 
 type RoomAssets = {
-	grassBase: PixiTexture;
-	grassSpecials: PixiTexture[];
+	waterBase: PixiTexture;
+	grassSheet: PixiTexture;
+	grassTiles: Map<string, PixiTexture>;
 	catFrames: Record<CatDirection, Record<CatAction, [PixiTexture, PixiTexture]>>;
 };
 
@@ -42,23 +50,32 @@ type RoomCanvasProps = {
 	onMoveCat: (x: number, y: number) => void;
 };
 
+// 猫移动速度, 单位是"房间世界坐标像素 / 秒". 调大猫会走得更快.
 const CAT_MOVE_SPEED = 170;
+
+// Grass.png 里每个原始瓦片是 16x16; 房间逻辑尺寸和地图内容由后端 roomState.map 返回.
 const GRASS_TILE_SIZE = 16;
-const GRASS_SCALE = 3;
-const GRASS_DISPLAY_TILE_SIZE = GRASS_TILE_SIZE * GRASS_SCALE;
-const GRASS_SPECIAL_TILE_IDS = ["50", "51", "52", "60", "61", "62"] as const;
+
+// 地图在屏幕上的显示倍率. 想让整个岛屿显示变大/变小, 调这里就行, 不需要同步服务端.
+// 建议用整数保持像素风清晰: 1 更小, 2 当前适中, 3 更大.
+const ROOM_DISPLAY_SCALE = 1;
+
+// 猫精灵图参数. CAT_TILE_SIZE 是源图每帧尺寸; CAT_SCALE 是画面里的显示倍率.
 const CAT_TILE_SIZE = 48;
 const CAT_SCALE = 2.35;
+
+// 猫贴图锚点和文字/阴影相对猫脚底的位置. 调这些会影响猫与地面、名字的对齐.
 const CAT_ANCHOR_Y = 0.68;
 const CAT_SHADOW_Y = -4;
 const CAT_LABEL_Y = -56;
-const CAT_PADDING_X = 48;
-const CAT_PADDING_TOP = 72;
-const CAT_PADDING_BOTTOM = 34;
 const PIXEL_FONT_FAMILY = "BoutiqueBitmap9x9 1.6 R";
+
+// 动画换帧间隔, 数值越小动画越快.
 const IDLE_FRAME_MS = 420;
 const WALK_FRAME_MS = 180;
 const CAT_CURSOR = 'url("/game/ui/cursor/Catpaw.png") 0 0, pointer';
+
+// 猫精灵图每一行对应的朝向.
 const CAT_DIRECTION_ROWS: Record<CatDirection, number> = {
 	south: 0,
 	north: 1,
@@ -71,7 +88,60 @@ const hashString = (value: string) =>
 		return (total * 31 + char.charCodeAt(0)) >>> 0;
 	}, 7);
 
-const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const getRoomColumns = (map: RoomMap) => map.terrain[0]?.length ?? 0;
+const getRoomWorldWidth = (map: RoomMap) => getRoomColumns(map) * map.tileSize;
+const getRoomWorldHeight = (map: RoomMap) => map.terrain.length * map.tileSize;
+const getTerrainTileId = (map: RoomMap, row: number, column: number) => map.terrain[row]?.[column] ?? null;
+const isWalkableTile = (map: RoomMap, row: number, column: number) => Boolean(getTerrainTileId(map, row, column));
+const getWalkableTiles = (map: RoomMap) =>
+	map.terrain.flatMap((row, rowIndex) => row.flatMap((value, columnIndex) => (value ? [{ row: rowIndex, column: columnIndex }] : [])));
+
+const isWalkableWorldPosition = (position: CanvasPosition, map: RoomMap) => {
+	if (!Number.isFinite(position.x) || !Number.isFinite(position.y)) {
+		return false;
+	}
+
+	if (position.x < 0 || position.x >= getRoomWorldWidth(map) || position.y < 0 || position.y >= getRoomWorldHeight(map)) {
+		return false;
+	}
+
+	return isWalkableTile(map, Math.floor(position.y / map.tileSize), Math.floor(position.x / map.tileSize));
+};
+
+const getRoomViewport = (width: number, height: number, map: RoomMap): RoomViewport => {
+	const worldWidth = getRoomWorldWidth(map);
+	const worldHeight = getRoomWorldHeight(map);
+	const maxScale = Math.max(1, Math.floor(Math.min(width / worldWidth, height / worldHeight)));
+	const scale = Math.min(ROOM_DISPLAY_SCALE, maxScale);
+	const scaledWidth = worldWidth * scale;
+	const scaledHeight = worldHeight * scale;
+
+	return {
+		x: Math.floor((width - scaledWidth) / 2),
+		y: Math.floor((height - scaledHeight) / 2),
+		scale,
+		tileSize: map.tileSize * scale,
+	};
+};
+
+const worldToScreen = (position: CanvasPosition, viewport: RoomViewport): CanvasPosition => ({
+	x: viewport.x + position.x * viewport.scale,
+	y: viewport.y + position.y * viewport.scale,
+});
+
+const screenToWorld = (position: CanvasPosition, viewport: RoomViewport): CanvasPosition => ({
+	x: (position.x - viewport.x) / viewport.scale,
+	y: (position.y - viewport.y) / viewport.scale,
+});
+
+const getFallbackMemberPosition = (member: RoomMember, index: number, map: RoomMap): CanvasPosition => {
+	const walkableTiles = getWalkableTiles(map);
+	const tile = walkableTiles[(hashString(member.userId) + index) % walkableTiles.length] ?? { row: 2, column: 3 };
+	return {
+		x: tile.column * map.tileSize + map.tileSize / 2,
+		y: tile.row * map.tileSize + map.tileSize / 2,
+	};
+};
 
 const getTileFrame = (id: string, tileSize: number) => {
 	const row = Number(id[0]);
@@ -118,11 +188,23 @@ const createCatFrames = (Pixi: PixiModule, sourceTexture: PixiTexture) => {
 	} satisfies RoomAssets["catFrames"];
 };
 
-const createRoomAssets = (Pixi: PixiModule, grassSheet: PixiTexture, catSheet: PixiTexture): RoomAssets => ({
-	grassBase: createTileTexture(Pixi, grassSheet, "11", GRASS_TILE_SIZE),
-	grassSpecials: GRASS_SPECIAL_TILE_IDS.map((id) => createTileTexture(Pixi, grassSheet, id, GRASS_TILE_SIZE)),
+const createRoomAssets = (Pixi: PixiModule, grassSheet: PixiTexture, waterSheet: PixiTexture, catSheet: PixiTexture): RoomAssets => ({
+	waterBase: waterSheet,
+	grassSheet,
+	grassTiles: new Map(),
 	catFrames: createCatFrames(Pixi, catSheet),
 });
+
+const getGrassTexture = (Pixi: PixiModule, assets: RoomAssets, tileId: string) => {
+	const cached = assets.grassTiles.get(tileId);
+	if (cached) {
+		return cached;
+	}
+
+	const texture = createTileTexture(Pixi, assets.grassSheet, tileId, GRASS_TILE_SIZE);
+	assets.grassTiles.set(tileId, texture);
+	return texture;
+};
 
 const getDirectionFromDelta = (dx: number, dy: number, fallback: CatDirection) => {
 	if (Math.abs(dx) < 0.6 && Math.abs(dy) < 0.6) {
@@ -134,57 +216,6 @@ const getDirectionFromDelta = (dx: number, dy: number, fallback: CatDirection) =
 	}
 
 	return dy > 0 ? "south" : "north";
-};
-
-const createSeededRandom = (seed: number) => {
-	let state = seed >>> 0;
-
-	return () => {
-		state += 0x6d2b79f5;
-		let next = state;
-		next = Math.imul(next ^ (next >>> 15), next | 1);
-		next ^= next + Math.imul(next ^ (next >>> 7), next | 61);
-		return ((next ^ (next >>> 14)) >>> 0) / 4294967296;
-	};
-};
-
-const getGrassClusterOffsets = (random: () => number) => {
-	const countRoll = random();
-	const count = countRoll < 0.55 ? 1 : countRoll < 0.88 ? 2 : 3;
-	const patterns = [
-		[
-			[0, 0],
-			[1, 0],
-			[0, 1],
-		],
-		[
-			[0, 0],
-			[-1, 0],
-			[0, 1],
-		],
-		[
-			[0, 0],
-			[1, 0],
-			[1, 1],
-		],
-		[
-			[0, 0],
-			[0, -1],
-			[1, 0],
-		],
-		[
-			[0, 0],
-			[-1, 0],
-			[-1, -1],
-		],
-		[
-			[0, 0],
-			[0, 1],
-			[-1, 1],
-		],
-	] as const;
-
-	return patterns[Math.floor(random() * patterns.length)]!.slice(0, count);
 };
 
 const moveToward = (current: CanvasPosition, target: CanvasPosition, maxDistance: number) => {
@@ -203,24 +234,19 @@ const moveToward = (current: CanvasPosition, target: CanvasPosition, maxDistance
 	};
 };
 
-const getMemberPosition = (member: RoomMember, index: number, width: number, height: number) => {
-	const minX = CAT_PADDING_X;
-	const maxX = Math.max(minX, width - CAT_PADDING_X);
-	const minY = CAT_PADDING_TOP;
-	const maxY = Math.max(minY, height - CAT_PADDING_BOTTOM);
-
+const getMemberPosition = (member: RoomMember, index: number, map: RoomMap) => {
 	if (typeof member.position?.x === "number" && typeof member.position?.y === "number") {
-		return {
-			x: clamp(member.position.x, minX, maxX),
-			y: clamp(member.position.y, minY, maxY),
+		const position = {
+			x: member.position.x,
+			y: member.position.y,
 		};
+
+		if (isWalkableWorldPosition(position, map)) {
+			return position;
+		}
 	}
 
-	const hash = hashString(member.userId);
-	return {
-		x: minX + ((hash + index * 97) % Math.max(80, maxX - minX)),
-		y: minY + ((hash + index * 53) % Math.max(80, maxY - minY)),
-	};
+	return getFallbackMemberPosition(member, index, map);
 };
 
 const loadTexture = async (Pixi: PixiModule, src: string) => {
@@ -242,76 +268,73 @@ const loadPixelFont = async () => {
 	await document.fonts.ready;
 };
 
-const drawScene = (Pixi: PixiModule, app: import("pixi.js").Application, assets: RoomAssets, width: number, height: number) => {
-	const grass = new Pixi.TilingSprite({
-		texture: assets.grassBase,
+const drawScene = (
+	Pixi: PixiModule,
+	app: import("pixi.js").Application,
+	assets: RoomAssets,
+	width: number,
+	height: number,
+	map: RoomMap,
+	viewport: RoomViewport,
+) => {
+	const textureScale = (map.tileSize / GRASS_TILE_SIZE) * viewport.scale;
+	const water = new Pixi.TilingSprite({
+		texture: assets.waterBase,
 		width,
 		height,
 	});
-	grass.tileScale.set(GRASS_SCALE);
-	app.stage.addChild(grass);
+	water.tileScale.set(textureScale);
+	app.stage.addChild(water);
 
-	const specials = new Pixi.Container();
-	const columns = Math.ceil(width / GRASS_DISPLAY_TILE_SIZE);
-	const rows = Math.ceil(height / GRASS_DISPLAY_TILE_SIZE);
-	const clusterCount = Math.max(6, Math.floor(columns * rows * 0.035));
-	const random = createSeededRandom(hashString(`grass-distribution-${columns}-${rows}`));
-	const occupiedTiles = new Set<string>();
-	const clusterCenters: CanvasPosition[] = [];
-	const maxAttempts = clusterCount * 12;
-	for (let attempt = 0; attempt < maxAttempts && clusterCenters.length < clusterCount; attempt += 1) {
-		const column = Math.floor(random() * columns);
-		const row = Math.floor(random() * rows);
-		const isTooClose = clusterCenters.some((center) => Math.hypot(center.x - column, center.y - row) < 3);
-		if (isTooClose) {
-			continue;
-		}
+	const island = new Pixi.Container();
+	island.zIndex = 1;
+	for (let row = 0; row < map.terrain.length; row += 1) {
+		for (let column = 0; column < getRoomColumns(map); column += 1) {
+			const x = viewport.x + column * viewport.tileSize;
+			const y = viewport.y + row * viewport.tileSize;
+			const tileId = getTerrainTileId(map, row, column);
+			const texture = tileId ? getGrassTexture(Pixi, assets, tileId) : null;
 
-		clusterCenters.push({ x: column, y: row });
-		for (const [offsetColumn, offsetRow] of getGrassClusterOffsets(random)) {
-			const tileColumn = column + offsetColumn;
-			const tileRow = row + offsetRow;
-			const tileKey = `${tileColumn}:${tileRow}`;
-			if (tileColumn < 0 || tileColumn >= columns || tileRow < 0 || tileRow >= rows || occupiedTiles.has(tileKey)) {
+			if (!texture) {
 				continue;
 			}
 
-			occupiedTiles.add(tileKey);
-			const textureIndex = Math.floor(random() * assets.grassSpecials.length);
-			const sprite = new Pixi.Sprite(assets.grassSpecials[textureIndex]);
-			sprite.position.set(tileColumn * GRASS_DISPLAY_TILE_SIZE, tileRow * GRASS_DISPLAY_TILE_SIZE);
-			sprite.scale.set(GRASS_SCALE);
-			specials.addChild(sprite);
+			const tile = new Pixi.Sprite(texture);
+			tile.position.set(x, y);
+			tile.scale.set(textureScale);
+			island.addChild(tile);
 		}
 	}
-	app.stage.addChild(specials);
+	app.stage.addChild(island);
 };
 
-const drawCat = (Pixi: PixiModule, member: RoomMember, texture: PixiTexture, isOwnCat: boolean) => {
+const drawCat = (Pixi: PixiModule, member: RoomMember, texture: PixiTexture, isOwnCat: boolean, viewportScale: number) => {
 	const cat = new Pixi.Container();
 
 	const shadow = new Pixi.Graphics();
-	shadow.ellipse(0, CAT_SHADOW_Y, isOwnCat ? 18 : 16, isOwnCat ? 6 : 5).fill({ color: 0x22401f, alpha: 0.16 });
+	shadow
+		.ellipse(0, CAT_SHADOW_Y * viewportScale, (isOwnCat ? 18 : 16) * viewportScale, (isOwnCat ? 6 : 5) * viewportScale)
+		.fill({ color: 0x22401f, alpha: 0.16 });
 
 	const sprite = new Pixi.Sprite(texture);
 	sprite.anchor.set(0.5, CAT_ANCHOR_Y);
-	sprite.scale.set(isOwnCat ? CAT_SCALE : CAT_SCALE * 0.94);
+	sprite.scale.set((isOwnCat ? CAT_SCALE : CAT_SCALE * 0.94) * viewportScale);
 
 	const label = new Pixi.Text({
 		text: member.cat.name || member.username,
 		style: {
 			fontFamily: PIXEL_FONT_FAMILY,
-			fontSize: 14,
+			fontSize: 14 * viewportScale,
 			fontWeight: "700",
 			fill: 0x21351d,
 			stroke: {
 				color: 0xf7ffe8,
-				width: 4,
+				width: 4 * viewportScale,
 			},
 		},
 	});
 	label.anchor.set(0.5);
-	label.y = CAT_LABEL_Y;
+	label.y = CAT_LABEL_Y * viewportScale;
 
 	cat.addChild(shadow, sprite, label);
 	return { cat, sprite };
@@ -328,6 +351,7 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 	const [size, setSize] = useState({ width: 1200, height: 720 });
 
 	const members = useMemo(() => roomState?.members ?? [], [roomState?.members]);
+	const roomMap = roomState?.map ?? null;
 
 	useEffect(() => {
 		const container = containerRef.current;
@@ -370,8 +394,9 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 			});
 			await loadPixelFont();
 
-			const [grassSheet, catSheet] = await Promise.all([
+			const [grassSheet, waterSheet, catSheet] = await Promise.all([
 				loadTexture(Pixi, "/game/scene/Grass.png"),
+				loadTexture(Pixi, "/game/scene/Water.png"),
 				loadTexture(Pixi, "/game/cat/Basic Charakter Spritesheet.png"),
 			]);
 
@@ -380,7 +405,7 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 				return;
 			}
 
-			assetsRef.current = createRoomAssets(Pixi, grassSheet, catSheet);
+			assetsRef.current = createRoomAssets(Pixi, grassSheet, waterSheet, catSheet);
 			app.stage.sortableChildren = true;
 			app.canvas.className = "h-full w-full";
 			containerRef.current.appendChild(app.canvas);
@@ -403,7 +428,7 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 		const app = appRef.current;
 		const Pixi = pixiRef.current;
 		const assets = assetsRef.current;
-		if (!app || !Pixi || !assets || !isReady) {
+		if (!app || !Pixi || !assets || !roomMap || !isReady) {
 			return;
 		}
 
@@ -412,7 +437,8 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 		app.stage.eventMode = "static";
 		app.stage.hitArea = app.screen;
 
-		drawScene(Pixi, app, assets, size.width, size.height);
+		const viewport = getRoomViewport(size.width, size.height, roomMap);
+		drawScene(Pixi, app, assets, size.width, size.height, roomMap, viewport);
 
 		const activeUserIds = new Set(members.map((member) => member.userId));
 		for (const userId of displayedPositionsRef.current.keys()) {
@@ -441,7 +467,7 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 
 		members.forEach((member, index) => {
 			const isOwnCat = member.userId === currentUserId;
-			const position = getMemberPosition(member, index, size.width, size.height);
+			const position = getMemberPosition(member, index, roomMap);
 			const animation = catAnimationStateRef.current.get(member.userId) ?? {
 				direction: "south",
 				action: "idle",
@@ -449,10 +475,17 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 				frameTimer: 0,
 			};
 			catAnimationStateRef.current.set(member.userId, animation);
-			const { cat, sprite } = drawCat(Pixi, member, assets.catFrames[animation.direction][animation.action][animation.frameIndex], isOwnCat);
+			const { cat, sprite } = drawCat(
+				Pixi,
+				member,
+				assets.catFrames[animation.direction][animation.action][animation.frameIndex],
+				isOwnCat,
+				viewport.scale,
+			);
 			const displayedPosition = displayedPositionsRef.current.get(member.userId) ?? position;
-			cat.position.set(displayedPosition.x, displayedPosition.y);
-			cat.zIndex = displayedPosition.y;
+			const screenPosition = worldToScreen(displayedPosition, viewport);
+			cat.position.set(screenPosition.x, screenPosition.y);
+			cat.zIndex = screenPosition.y;
 
 			if (isOwnCat) {
 				cat.eventMode = "static";
@@ -473,8 +506,9 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 			const deltaMS = app.ticker.deltaMS || 16.67;
 			const maxDistance = (CAT_MOVE_SPEED * deltaMS) / 1000;
 			animatedCats.forEach(({ userId, cat, sprite, target, animation }) => {
-				const dx = target.x - cat.x;
-				const dy = target.y - cat.y;
+				const displayedPosition = displayedPositionsRef.current.get(userId) ?? target;
+				const dx = target.x - displayedPosition.x;
+				const dy = target.y - displayedPosition.y;
 				const isMoving = Math.abs(dx) >= 0.6 || Math.abs(dy) >= 0.6;
 				const nextAction: CatAction = isMoving ? "walk" : "idle";
 				const nextDirection = isMoving ? getDirectionFromDelta(dx, dy, animation.direction) : animation.direction;
@@ -494,27 +528,23 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 				}
 				sprite.texture = assets.catFrames[animation.direction][animation.action][animation.frameIndex];
 
-				if (!isMoving) {
-					cat.position.set(target.x, target.y);
-				} else {
-					const nextPosition = moveToward({ x: cat.x, y: cat.y }, target, maxDistance);
-					cat.position.set(nextPosition.x, nextPosition.y);
-				}
-
-				cat.zIndex = cat.y;
-				displayedPositionsRef.current.set(userId, {
-					x: cat.x,
-					y: cat.y,
-				});
+				const nextPosition = isMoving ? moveToward(displayedPosition, target, maxDistance) : target;
+				const nextScreenPosition = worldToScreen(nextPosition, viewport);
+				cat.position.set(nextScreenPosition.x, nextScreenPosition.y);
+				cat.zIndex = nextScreenPosition.y;
+				displayedPositionsRef.current.set(userId, nextPosition);
 			});
 		};
 
 		app.ticker.add(animateCats);
 
 		const handlePointerDown = (event: PixiPointerEvent) => {
-			const x = clamp(event.global.x, CAT_PADDING_X, Math.max(CAT_PADDING_X, size.width - CAT_PADDING_X));
-			const y = clamp(event.global.y, CAT_PADDING_TOP, Math.max(CAT_PADDING_TOP, size.height - CAT_PADDING_BOTTOM));
-			onMoveCat(x, y);
+			const worldPosition = screenToWorld({ x: event.global.x, y: event.global.y }, viewport);
+			if (!isWalkableWorldPosition(worldPosition, roomMap)) {
+				return;
+			}
+
+			onMoveCat(Math.round(worldPosition.x), Math.round(worldPosition.y));
 		};
 
 		const stageEvents = app.stage as unknown as PixiEventTarget;
@@ -524,10 +554,10 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 			(app.ticker as PixiTicker | null)?.remove(animateCats);
 			stageEvents.removeEventListener("pointerdown", handlePointerDown);
 		};
-	}, [currentUserId, isReady, members, onMoveCat, size.height, size.width]);
+	}, [currentUserId, isReady, members, onMoveCat, roomMap, size.height, size.width]);
 
 	return (
-		<div className="relative h-full min-h-[520px] overflow-hidden bg-[#b8e986]">
+		<div className="relative h-full min-h-[520px] overflow-hidden bg-[#8cc5cf]">
 			<div ref={containerRef} className="absolute inset-0" />
 			{members.length === 0 ? (
 				<div className="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-3xl text-[#315227]">

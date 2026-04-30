@@ -1,3 +1,5 @@
+import type { RoomMap } from "./room-map";
+
 export type RoomStateMember = {
 	userId: string;
 	username: string;
@@ -16,6 +18,7 @@ export type RoomStateMember = {
 export type RoomState = {
 	roomId: string;
 	ownerUserId: string;
+	map: RoomMap;
 	members: RoomStateMember[];
 };
 

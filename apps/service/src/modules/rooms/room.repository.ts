@@ -1,6 +1,7 @@
 import { and, count, desc, eq } from "drizzle-orm";
 import type { DbClient } from "../../db/client";
 import { cats, roomMembers, rooms, users, type Room, type RoomMember } from "../../db/schema";
+import { getRoomMap } from "./room-map";
 import type { RoomListItem, RoomState } from "./room.types";
 
 export class RoomRepository {
@@ -128,6 +129,7 @@ export class RoomRepository {
 		return {
 			roomId: room.id,
 			ownerUserId: room.ownerUserId,
+			map: getRoomMap(),
 			members: rows.map((row) => ({
 				userId: row.userId,
 				username: row.username,

@@ -1,7 +1,8 @@
 import { db } from "../../db/client";
 import type { Cat, Room, User } from "../../db/schema";
-import { notFound, roomFull } from "../../shared/errors";
+import { badRequest, notFound, roomFull } from "../../shared/errors";
 import { UserRepository } from "../users/user.repository";
+import { clampToWalkableRoomPosition, createJoinPosition, isWalkableRoomPosition } from "./room-map";
 import { RoomRepository } from "./room.repository";
 import type { JoinRoomResult, LeaveRoomResult, RoomState } from "./room.types";
 
@@ -155,7 +156,8 @@ export class RoomService {
 	}
 
 	async getRoomStateIfExists(roomId: string): Promise<RoomState | null> {
-		return this.rooms.getRoomState(roomId);
+		const roomState = await this.rooms.getRoomState(roomId);
+		return roomState ? normalizeRoomStatePositions(roomState) : null;
 	}
 
 	async getRoomState(roomId: string): Promise<RoomState> {
@@ -169,6 +171,10 @@ export class RoomService {
 	}
 
 	async moveCat(input: { userId: string; roomId: string; x: number; y: number }): Promise<RoomState> {
+		if (!isWalkableRoomPosition(input)) {
+			throw badRequest("Cat can only move on land");
+		}
+
 		const updated = await this.rooms.updateMemberPosition(input);
 
 		if (!updated) {
@@ -177,6 +183,16 @@ export class RoomService {
 
 		return this.getRoomState(input.roomId);
 	}
+}
+
+function normalizeRoomStatePositions(roomState: RoomState): RoomState {
+	return {
+		...roomState,
+		members: roomState.members.map((member) => ({
+			...member,
+			position: isWalkableRoomPosition(member.position) ? member.position : clampToWalkableRoomPosition(member.position),
+		})),
+	};
 }
 
 async function cleanupEmptyRoom(rooms: RoomRepository, roomId: string) {
@@ -209,11 +225,4 @@ async function lockRoomsById(rooms: RoomRepository, roomIds: Array<string | null
 	}
 
 	return lockedRooms;
-}
-
-function createJoinPosition() {
-	return {
-		x: Math.floor(80 + Math.random() * 640),
-		y: Math.floor(80 + Math.random() * 360),
-	};
 }
