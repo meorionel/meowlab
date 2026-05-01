@@ -58,6 +58,7 @@ export type CatPosition = {
 export type RoomMap = {
 	tileSize: number;
 	terrain: Array<Array<string | null>>;
+	objects: Array<Array<string | null>>;
 };
 
 export type RoomMember = {

@@ -88,7 +88,7 @@
 
 .tilePanel {
 	display: grid;
-	grid-template-rows: auto minmax(0, 1fr) minmax(180px, 28vh);
+	grid-template-rows: auto auto minmax(0, 1fr) minmax(140px, 22vh) minmax(140px, 22vh);
 	gap: 14px;
 }
 
@@ -184,15 +184,35 @@
 	outline-offset: -3px;
 }
 
-.mapCell span {
+.objectTile {
 	position: absolute;
-	right: 3px;
-	bottom: 2px;
+	inset: 0;
+	z-index: 1;
+	background-size: 900% 500%;
+	image-rendering: pixelated;
+	pointer-events: none;
+}
+
+.terrainLabel,
+.objectLabel {
+	position: absolute;
+	z-index: 2;
 	padding: 1px 3px;
 	background: rgba(247, 255, 232, 0.82);
 	color: #23411f;
 	font-size: 11px;
 	line-height: 1;
+}
+
+.terrainLabel {
+	right: 3px;
+	bottom: 2px;
+}
+
+.objectLabel {
+	left: 3px;
+	top: 2px;
+	background: rgba(255, 209, 102, 0.86);
 }
 
 .copyButton {
@@ -218,6 +238,38 @@
 .copyButton:active {
 	transform: translateY(3px);
 	box-shadow: 0 1px 0 #23411f;
+}
+
+.layerSwitch {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+}
+
+.layerSwitch button {
+	border: 3px solid #23411f;
+	background: #ffffff;
+	color: #23411f;
+	font-size: 18px;
+	line-height: 1;
+	padding: 10px;
+	box-shadow: 0 3px 0 #23411f;
+	transition:
+		transform 120ms ease,
+		box-shadow 120ms ease,
+		background 120ms ease;
+}
+
+.layerSwitch button:hover {
+	background: #fff6c9;
+	transform: translateY(-1px);
+	box-shadow: 0 4px 0 #23411f;
+}
+
+.layerSwitch .activeLayer {
+	background: #ffd166;
+	outline: 3px solid #ff6f91;
+	outline-offset: -6px;
 }
 
 .brushGrid {
@@ -269,7 +321,8 @@
 	text-align: center;
 }
 
-.outputArea {
+.outputArea,
+.importArea {
 	display: grid;
 	min-height: 0;
 	gap: 8px;
@@ -277,7 +330,8 @@
 	font-size: 16px;
 }
 
-.outputArea textarea {
+.outputArea textarea,
+.importArea textarea {
 	min-height: 0;
 	width: 100%;
 	resize: none;
@@ -290,13 +344,43 @@
 	padding: 10px;
 }
 
+.importArea textarea {
+	background: #ffffff;
+	color: #23411f;
+}
+
+.importArea button {
+	border: 3px solid #23411f;
+	background: #4ecdc4;
+	color: #14352f;
+	font-size: 17px;
+	line-height: 1;
+	padding: 9px 10px;
+	box-shadow: 0 3px 0 #23411f;
+	transition:
+		transform 120ms ease,
+		box-shadow 120ms ease,
+		background 120ms ease;
+}
+
+.importArea button:hover {
+	background: #73ded7;
+	transform: translateY(-1px);
+	box-shadow: 0 4px 0 #23411f;
+}
+
+.importArea button:active {
+	transform: translateY(2px);
+	box-shadow: 0 1px 0 #23411f;
+}
+
 @media (max-width: 920px) {
 	.workspace {
 		grid-template-columns: 1fr;
 	}
 
 	.tilePanel {
-		grid-template-rows: auto minmax(240px, 42vh) minmax(180px, 28vh);
+		grid-template-rows: auto auto minmax(240px, 42vh) minmax(160px, 24vh) minmax(160px, 24vh);
 	}
 }
 
