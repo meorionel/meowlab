@@ -6,6 +6,7 @@ import type { RoomMap, RoomMember, RoomState } from "@/shared/api/types";
 type PixiModule = typeof import("pixi.js");
 type PixiContainer = import("pixi.js").Container;
 type PixiSprite = import("pixi.js").Sprite;
+type PixiText = import("pixi.js").Text;
 type PixiTexture = import("pixi.js").Texture;
 type PixiPointerEvent = import("pixi.js").FederatedPointerEvent;
 type PixiEventTarget = {
@@ -49,6 +50,24 @@ type RoomAssets = {
 	grassTiles: Map<string, PixiTexture>;
 	objectTiles: Map<string, PixiTexture>;
 	catFrames: Record<CatDirection, Record<CatAction, [PixiTexture, PixiTexture]>>;
+};
+
+type AnimatedCat = {
+	userId: string;
+	cat: PixiContainer;
+	sprite: PixiSprite;
+	label: PixiText;
+	target: CanvasPosition;
+	animation: CatAnimationState;
+	isOwnCat: boolean;
+};
+
+type RoomScene = {
+	roomMap: RoomMap;
+	viewport: RoomViewport;
+	depthLayer: PixiContainer;
+	objectSprites: RoomObjectSprites;
+	animatedCats: Map<string, AnimatedCat>;
 };
 
 type RoomCanvasProps = {
@@ -560,7 +579,142 @@ const drawCat = (Pixi: PixiModule, member: RoomMember, texture: PixiTexture, isO
 	label.y = CAT_LABEL_Y * viewportScale;
 
 	cat.addChild(shadow, sprite, label);
-	return { cat, sprite };
+	return { cat, sprite, label };
+};
+
+const destroyPixiChildren = (children: unknown[]) => {
+	children.forEach((child) => {
+		(child as { destroy?: (options?: { children?: boolean }) => void }).destroy?.({ children: true });
+	});
+};
+
+const getSceneDisplayedCatPositions = (scene: RoomScene, displayedPositions: Map<string, CanvasPosition>) =>
+	Array.from(scene.animatedCats.values()).map(({ userId, target }) => displayedPositions.get(userId) ?? target);
+
+const getInitialCatAnimation = (): CatAnimationState => ({
+	direction: "south",
+	action: "idle",
+	frameIndex: 0,
+	frameTimer: 0,
+});
+
+const positionCat = (cat: PixiContainer, position: CanvasPosition, viewport: RoomViewport) => {
+	const screenPosition = worldToScreen(position, viewport);
+	cat.position.set(screenPosition.x, screenPosition.y);
+	cat.zIndex = screenPosition.y;
+};
+
+const destroyAnimatedCat = (scene: RoomScene, animatedCat: AnimatedCat) => {
+	scene.depthLayer.removeChild(animatedCat.cat);
+	animatedCat.cat.destroy({ children: true });
+};
+
+const syncSceneMembers = (
+	Pixi: PixiModule,
+	assets: RoomAssets,
+	scene: RoomScene,
+	members: RoomMember[],
+	currentUserId: string,
+	displayedPositions: Map<string, CanvasPosition>,
+	catAnimationStates: Map<string, CatAnimationState>,
+) => {
+	const activeUserIds = new Set(members.map((member) => member.userId));
+	for (const [userId, animatedCat] of scene.animatedCats) {
+		if (!activeUserIds.has(userId)) {
+			destroyAnimatedCat(scene, animatedCat);
+			scene.animatedCats.delete(userId);
+			displayedPositions.delete(userId);
+			catAnimationStates.delete(userId);
+		}
+	}
+
+	members.forEach((member, index) => {
+		const isOwnCat = member.userId === currentUserId;
+		const target = getMemberPosition(member, index, scene.roomMap);
+		let animatedCat = scene.animatedCats.get(member.userId);
+
+		if (animatedCat && animatedCat.isOwnCat !== isOwnCat) {
+			destroyAnimatedCat(scene, animatedCat);
+			scene.animatedCats.delete(member.userId);
+			animatedCat = undefined;
+		}
+
+		const animation = catAnimationStates.get(member.userId) ?? getInitialCatAnimation();
+		catAnimationStates.set(member.userId, animation);
+
+		if (!animatedCat) {
+			const { cat, sprite, label } = drawCat(
+				Pixi,
+				member,
+				assets.catFrames[animation.direction][animation.action][animation.frameIndex],
+				isOwnCat,
+				scene.viewport.scale,
+			);
+			const displayedPosition = displayedPositions.get(member.userId) ?? target;
+			positionCat(cat, displayedPosition, scene.viewport);
+
+			if (isOwnCat) {
+				cat.eventMode = "static";
+				cat.cursor = CAT_CURSOR;
+			}
+
+			animatedCat = {
+				userId: member.userId,
+				cat,
+				sprite,
+				label,
+				target,
+				animation,
+				isOwnCat,
+			};
+			scene.animatedCats.set(member.userId, animatedCat);
+			scene.depthLayer.addChild(cat);
+			return;
+		}
+
+		animatedCat.target = target;
+		animatedCat.animation = animation;
+		const nextLabel = member.cat.name || member.username;
+		if (animatedCat.label.text !== nextLabel) {
+			animatedCat.label.text = nextLabel;
+		}
+	});
+
+	updateObjectOcclusion(scene.objectSprites, scene.roomMap, getSceneDisplayedCatPositions(scene, displayedPositions));
+};
+
+const animateSceneCats = (scene: RoomScene, assets: RoomAssets, displayedPositions: Map<string, CanvasPosition>, deltaMS: number) => {
+	const maxDistance = (CAT_MOVE_SPEED * deltaMS) / 1000;
+	scene.animatedCats.forEach(({ userId, cat, sprite, target, animation }) => {
+		const displayedPosition = displayedPositions.get(userId) ?? target;
+		const movementPath = getMovementPath(scene.roomMap, displayedPosition, target);
+		const movementTarget = movementPath[0] ?? displayedPosition;
+		const dx = movementTarget.x - displayedPosition.x;
+		const dy = movementTarget.y - displayedPosition.y;
+		const isMoving = movementPath.length > 0 && (Math.abs(dx) >= 0.6 || Math.abs(dy) >= 0.6);
+		const nextAction: CatAction = isMoving ? "walk" : "idle";
+		const nextDirection = isMoving ? getDirectionFromDelta(dx, dy, animation.direction) : animation.direction;
+
+		if (animation.action !== nextAction || animation.direction !== nextDirection) {
+			animation.action = nextAction;
+			animation.direction = nextDirection;
+			animation.frameIndex = 0;
+			animation.frameTimer = 0;
+		}
+
+		animation.frameTimer += deltaMS;
+		const frameMS = animation.action === "walk" ? WALK_FRAME_MS : IDLE_FRAME_MS;
+		if (animation.frameTimer >= frameMS) {
+			animation.frameTimer %= frameMS;
+			animation.frameIndex = (animation.frameIndex + 1) % 2;
+		}
+		sprite.texture = assets.catFrames[animation.direction][animation.action][animation.frameIndex];
+
+		const nextPosition = isMoving ? moveToward(displayedPosition, movementTarget, maxDistance) : displayedPosition;
+		positionCat(cat, nextPosition, scene.viewport);
+		displayedPositions.set(userId, nextPosition);
+	});
+	updateObjectOcclusion(scene.objectSprites, scene.roomMap, getSceneDisplayedCatPositions(scene, displayedPositions));
 };
 
 export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasProps) => {
@@ -568,6 +722,10 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 	const appRef = useRef<import("pixi.js").Application | null>(null);
 	const pixiRef = useRef<PixiModule | null>(null);
 	const assetsRef = useRef<RoomAssets | null>(null);
+	const sceneRef = useRef<RoomScene | null>(null);
+	const roomMapRef = useRef<RoomMap | null>(null);
+	const membersRef = useRef<RoomMember[]>([]);
+	const onMoveCatRef = useRef(onMoveCat);
 	const displayedPositionsRef = useRef(new Map<string, CanvasPosition>());
 	const catAnimationStateRef = useRef(new Map<string, CatAnimationState>());
 	const [isReady, setIsReady] = useState(false);
@@ -575,6 +733,19 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 
 	const members = useMemo(() => roomState?.members ?? [], [roomState?.members]);
 	const roomMap = roomState?.map ?? null;
+	const roomMapKey = roomMap ? JSON.stringify(roomMap) : "";
+
+	useEffect(() => {
+		roomMapRef.current = roomMap;
+	}, [roomMap]);
+
+	useEffect(() => {
+		membersRef.current = members;
+	}, [members]);
+
+	useEffect(() => {
+		onMoveCatRef.current = onMoveCat;
+	}, [onMoveCat]);
 
 	useEffect(() => {
 		const container = containerRef.current;
@@ -652,130 +823,63 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 		const app = appRef.current;
 		const Pixi = pixiRef.current;
 		const assets = assetsRef.current;
-		if (!app || !Pixi || !assets || !roomMap || !isReady) {
+		const sceneMap = roomMapRef.current;
+		if (!app || !Pixi || !assets || !isReady) {
 			return;
 		}
 
 		app.renderer.resize(size.width, size.height);
-		app.stage.removeChildren();
+		destroyPixiChildren(app.stage.removeChildren());
+		sceneRef.current = null;
+
+		if (!sceneMap || !roomMapKey) {
+			return;
+		}
+
 		app.stage.eventMode = "static";
 		app.stage.hitArea = app.screen;
 
-		const viewport = getRoomViewport(size.width, size.height, roomMap);
-		drawScene(Pixi, app, assets, size.width, size.height, roomMap, viewport);
+		const viewport = getRoomViewport(size.width, size.height, sceneMap);
+		drawScene(Pixi, app, assets, size.width, size.height, sceneMap, viewport);
 
 		const depthLayer = new Pixi.Container();
 		depthLayer.sortableChildren = true;
 		depthLayer.zIndex = 1000;
 		app.stage.addChild(depthLayer);
-		const objectSprites = drawObjectLayer(Pixi, depthLayer, assets, roomMap, viewport);
-
-		const activeUserIds = new Set(members.map((member) => member.userId));
-		for (const userId of displayedPositionsRef.current.keys()) {
-			if (!activeUserIds.has(userId)) {
-				displayedPositionsRef.current.delete(userId);
-			}
-		}
-		for (const userId of catAnimationStateRef.current.keys()) {
-			if (!activeUserIds.has(userId)) {
-				catAnimationStateRef.current.delete(userId);
-			}
-		}
-
-		const animatedCats: Array<{
-			userId: string;
-			cat: PixiContainer;
-			sprite: PixiSprite;
-			target: CanvasPosition;
-			animation: CatAnimationState;
-		}> = [];
-
-		members.forEach((member, index) => {
-			const isOwnCat = member.userId === currentUserId;
-			const position = getMemberPosition(member, index, roomMap);
-			const animation = catAnimationStateRef.current.get(member.userId) ?? {
-				direction: "south",
-				action: "idle",
-				frameIndex: 0,
-				frameTimer: 0,
-			};
-			catAnimationStateRef.current.set(member.userId, animation);
-			const { cat, sprite } = drawCat(
-				Pixi,
-				member,
-				assets.catFrames[animation.direction][animation.action][animation.frameIndex],
-				isOwnCat,
-				viewport.scale,
-			);
-			const displayedPosition = displayedPositionsRef.current.get(member.userId) ?? position;
-			const screenPosition = worldToScreen(displayedPosition, viewport);
-			cat.position.set(screenPosition.x, screenPosition.y);
-			cat.zIndex = screenPosition.y;
-
-			if (isOwnCat) {
-				cat.eventMode = "static";
-				cat.cursor = CAT_CURSOR;
-			}
-
-			depthLayer.addChild(cat);
-			animatedCats.push({
-				userId: member.userId,
-				cat,
-				sprite,
-				target: position,
-				animation,
-			});
-		});
-
-		const getDisplayedCatPositions = () => animatedCats.map(({ userId, target }) => displayedPositionsRef.current.get(userId) ?? target);
-		updateObjectOcclusion(objectSprites, roomMap, getDisplayedCatPositions());
+		const objectSprites = drawObjectLayer(Pixi, depthLayer, assets, sceneMap, viewport);
+		const scene: RoomScene = {
+			roomMap: sceneMap,
+			viewport,
+			depthLayer,
+			objectSprites,
+			animatedCats: new Map(),
+		};
+		sceneRef.current = scene;
+		syncSceneMembers(Pixi, assets, scene, membersRef.current, currentUserId, displayedPositionsRef.current, catAnimationStateRef.current);
 
 		const animateCats = () => {
-			const deltaMS = app.ticker.deltaMS || 16.67;
-			const maxDistance = (CAT_MOVE_SPEED * deltaMS) / 1000;
-			animatedCats.forEach(({ userId, cat, sprite, target, animation }) => {
-				const displayedPosition = displayedPositionsRef.current.get(userId) ?? target;
-				const movementPath = getMovementPath(roomMap, displayedPosition, target);
-				const movementTarget = movementPath[0] ?? displayedPosition;
-				const dx = movementTarget.x - displayedPosition.x;
-				const dy = movementTarget.y - displayedPosition.y;
-				const isMoving = movementPath.length > 0 && (Math.abs(dx) >= 0.6 || Math.abs(dy) >= 0.6);
-				const nextAction: CatAction = isMoving ? "walk" : "idle";
-				const nextDirection = isMoving ? getDirectionFromDelta(dx, dy, animation.direction) : animation.direction;
+			const currentScene = sceneRef.current;
+			if (!currentScene) {
+				return;
+			}
 
-				if (animation.action !== nextAction || animation.direction !== nextDirection) {
-					animation.action = nextAction;
-					animation.direction = nextDirection;
-					animation.frameIndex = 0;
-					animation.frameTimer = 0;
-				}
-
-				animation.frameTimer += deltaMS;
-				const frameMS = animation.action === "walk" ? WALK_FRAME_MS : IDLE_FRAME_MS;
-				if (animation.frameTimer >= frameMS) {
-					animation.frameTimer %= frameMS;
-					animation.frameIndex = (animation.frameIndex + 1) % 2;
-				}
-				sprite.texture = assets.catFrames[animation.direction][animation.action][animation.frameIndex];
-
-				const nextPosition = isMoving ? moveToward(displayedPosition, movementTarget, maxDistance) : displayedPosition;
-				const nextScreenPosition = worldToScreen(nextPosition, viewport);
-				cat.position.set(nextScreenPosition.x, nextScreenPosition.y);
-				cat.zIndex = nextScreenPosition.y;
-				displayedPositionsRef.current.set(userId, nextPosition);
-			});
-			updateObjectOcclusion(objectSprites, roomMap, getDisplayedCatPositions());
+			animateSceneCats(currentScene, assets, displayedPositionsRef.current, app.ticker.deltaMS || 16.67);
 		};
 
 		app.ticker.add(animateCats);
 
 		const handlePointerDown = (event: PixiPointerEvent) => {
-			const worldPosition = screenToWorld({ x: event.global.x, y: event.global.y }, viewport);
-			if (!isWalkableWorldPosition(worldPosition, roomMap)) {
+			const currentScene = sceneRef.current;
+			if (!currentScene) {
 				return;
 			}
 
-			onMoveCat(Math.round(worldPosition.x), Math.round(worldPosition.y));
+			const worldPosition = screenToWorld({ x: event.global.x, y: event.global.y }, currentScene.viewport);
+			if (!isWalkableWorldPosition(worldPosition, currentScene.roomMap)) {
+				return;
+			}
+
+			onMoveCatRef.current(Math.round(worldPosition.x), Math.round(worldPosition.y));
 		};
 
 		const stageEvents = app.stage as unknown as PixiEventTarget;
@@ -784,8 +888,22 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 		return () => {
 			(app.ticker as PixiTicker | null)?.remove(animateCats);
 			stageEvents.removeEventListener("pointerdown", handlePointerDown);
+			if (sceneRef.current === scene) {
+				sceneRef.current = null;
+			}
 		};
-	}, [currentUserId, isReady, members, onMoveCat, roomMap, size.height, size.width]);
+	}, [currentUserId, isReady, roomMapKey, size.height, size.width]);
+
+	useEffect(() => {
+		const Pixi = pixiRef.current;
+		const assets = assetsRef.current;
+		const scene = sceneRef.current;
+		if (!Pixi || !assets || !scene || !isReady) {
+			return;
+		}
+
+		syncSceneMembers(Pixi, assets, scene, members, currentUserId, displayedPositionsRef.current, catAnimationStateRef.current);
+	}, [currentUserId, isReady, members]);
 
 	return (
 		<div className="relative h-full min-h-[520px] overflow-hidden bg-[#8cc5cf]">
