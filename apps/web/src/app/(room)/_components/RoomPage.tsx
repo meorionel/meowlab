@@ -239,7 +239,7 @@ export const RoomPage = () => {
 			</div>
 
 			<RoomToolbar
-				currentUsername={currentUser.username}
+				currentUid={currentUser.uid}
 				roomId={currentRoom.id}
 				memberCount={membersCount}
 				socketStatus={socketStatus}

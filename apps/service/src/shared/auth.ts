@@ -8,13 +8,13 @@ export type JwtService = {
 
 export type AuthUser = {
 	userId: string;
-	username: string;
+	uid: string;
 };
 
 const jwtPayloadSchema = z
 	.object({
 		sub: z.string().uuid(),
-		username: z.string().min(1),
+		uid: z.string().regex(/^\d{9}$/),
 	})
 	.passthrough();
 
@@ -43,7 +43,7 @@ export async function verifyToken(jwt: JwtService, token: string) {
 
 	return {
 		userId: parsed.data.sub,
-		username: parsed.data.username,
+		uid: parsed.data.uid,
 	} satisfies AuthUser;
 }
 

@@ -1,17 +1,22 @@
-import { relations } from "drizzle-orm";
-import { index, integer, pgTable, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
+import { relations, sql } from "drizzle-orm";
+import { index, integer, pgSequence, pgTable, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
+
+export const usersUidSeq = pgSequence("users_uid_seq");
 
 export const users = pgTable(
 	"users",
 	{
 		id: uuid("id").primaryKey().defaultRandom(),
 		email: varchar("email", { length: 254 }).notNull(),
-		username: varchar("username", { length: 64 }).notNull(),
+		uid: varchar("uid", { length: 9 })
+			.notNull()
+			.default(sql`lpad(nextval('users_uid_seq')::text, 9, '0')`),
 		passwordHash: varchar("password_hash", { length: 255 }).notNull(),
+		emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 		updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 	},
-	(table) => [uniqueIndex("users_email_unique").on(table.email), uniqueIndex("users_username_unique").on(table.username)],
+	(table) => [uniqueIndex("users_email_unique").on(table.email), uniqueIndex("users_uid_unique").on(table.uid)],
 );
 
 export const cats = pgTable(

@@ -87,13 +87,13 @@ export class RoomRepository {
 			.select({
 				id: rooms.id,
 				ownerUserId: rooms.ownerUserId,
-				ownerUsername: users.username,
+				ownerUid: users.uid,
 				memberCount: count(roomMembers.id),
 			})
 			.from(rooms)
 			.innerJoin(users, eq(rooms.ownerUserId, users.id))
 			.innerJoin(roomMembers, eq(roomMembers.roomId, rooms.id))
-			.groupBy(rooms.id, rooms.ownerUserId, rooms.createdAt, users.username)
+			.groupBy(rooms.id, rooms.ownerUserId, rooms.createdAt, users.uid)
 			.orderBy(desc(rooms.createdAt));
 
 		return rows.map((row) => ({
@@ -112,7 +112,7 @@ export class RoomRepository {
 		const rows = await this.db
 			.select({
 				userId: users.id,
-				username: users.username,
+				uid: users.uid,
 				catId: cats.id,
 				catName: cats.name,
 				catMood: cats.mood,
@@ -132,7 +132,7 @@ export class RoomRepository {
 			map: getRoomMap(),
 			members: rows.map((row) => ({
 				userId: row.userId,
-				username: row.username,
+				uid: row.uid,
 				cat: {
 					id: row.catId,
 					name: row.catName,

@@ -9,16 +9,16 @@ import { UserRepository } from "../users/user.repository";
 import { EMAIL_VERIFICATION_PURPOSES, EmailVerificationRepository } from "./email-verification.repository";
 
 const PASSWORD_RESET_TOKEN_TTL_MS = 30 * 60 * 1000;
+const EMAIL_VERIFICATION_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 
 type RegisterInput = {
 	email: string;
 	password: string;
-	username: string;
 	nickname: string;
 };
 
 type LoginInput = {
-	identifier: string;
+	email: string;
 	password: string;
 };
 
@@ -29,6 +29,10 @@ type ForgotPasswordInput = {
 type ResetPasswordInput = {
 	token: string;
 	password: string;
+};
+
+type VerifyEmailInput = {
+	token: string;
 };
 
 export class AuthService {
@@ -43,35 +47,62 @@ export class AuthService {
 			throw conflict("Email is already registered");
 		}
 
-		const existingUsername = await this.users.findByUsername(input.username);
-
-		if (existingUsername) {
-			throw conflict("Username is already registered");
+		if (env.NODE_ENV === "production" && !mailer.isConfigured()) {
+			throw new Error("SMTP_HOST and SMTP_FROM must be configured before registering users");
 		}
 
 		const passwordHash = await Bun.password.hash(input.password);
+		const verificationToken = createResetToken();
+		const tokenHash = hashToken(verificationToken);
+		const now = new Date();
+		const expiresAt = new Date(now.getTime() + EMAIL_VERIFICATION_TOKEN_TTL_MS);
 
 		try {
 			const result = await db.transaction(async (tx) => {
-				return this.users.withClient(tx).createUserWithCat({
+				const users = this.users.withClient(tx);
+				const verifications = this.emailVerifications.withClient(tx);
+				const created = await users.createUserWithCat({
 					email: input.email,
-					username: input.username,
 					passwordHash,
 					catName: input.nickname,
 				});
+
+				await verifications.create({
+					purpose: EMAIL_VERIFICATION_PURPOSES.EMAIL_VERIFICATION,
+					email: created.user.email,
+					userId: created.user.id,
+					tokenHash,
+					expiresAt,
+				});
+
+				return created;
 			});
+
+			const verificationUrl = buildTokenUrl(env.EMAIL_VERIFICATION_URL, verificationToken);
+
+			try {
+				if (mailer.isConfigured()) {
+					await mailer.sendEmailVerificationEmail(result.user.email, verificationUrl);
+				} else if (env.NODE_ENV !== "production") {
+					console.info(`Email verification link for ${result.user.email}: ${verificationUrl}`);
+				}
+			} catch (error) {
+				if (env.NODE_ENV !== "test") {
+					console.error("Failed to send email verification email", error);
+				}
+			}
 
 			return {
 				user: {
 					id: result.user.id,
 					email: result.user.email,
-					username: result.user.username,
+					uid: result.user.uid,
 				},
 				cat: result.cat,
 			};
 		} catch (error) {
 			if (isUniqueViolation(error)) {
-				throw conflict("Email or username is already registered");
+				throw conflict("Email is already registered");
 			}
 
 			throw error;
@@ -79,7 +110,7 @@ export class AuthService {
 	}
 
 	async login(input: LoginInput, jwt: JwtService) {
-		const user = await this.users.findByIdentifier(input.identifier);
+		const user = await this.users.findByEmail(input.email);
 
 		if (!user) {
 			throw unauthorized("Invalid credentials");
@@ -91,10 +122,14 @@ export class AuthService {
 			throw unauthorized("Invalid credentials");
 		}
 
+		if (!user.emailVerifiedAt) {
+			throw unauthorized("Please verify your email before logging in");
+		}
+
 		const me = await this.rooms.getMe(user.id);
 		const token = await jwt.sign({
 			sub: user.id,
-			username: user.username,
+			uid: user.uid,
 		});
 
 		return {
@@ -102,7 +137,7 @@ export class AuthService {
 			user: {
 				id: user.id,
 				email: user.email,
-				username: user.username,
+				uid: user.uid,
 			},
 			cat: me.cat,
 			room: me.room,
@@ -177,6 +212,33 @@ export class AuthService {
 
 		return { ok: true };
 	}
+
+	async verifyEmail(input: VerifyEmailInput) {
+		const tokenHash = hashToken(input.token);
+		const now = new Date();
+
+		await db.transaction(async (tx) => {
+			const verifications = this.emailVerifications.withClient(tx);
+			const users = this.users.withClient(tx);
+			const verification = await verifications.consumeValidToken({
+				tokenHash,
+				purpose: EMAIL_VERIFICATION_PURPOSES.EMAIL_VERIFICATION,
+				consumedAt: now,
+			});
+
+			if (!verification) {
+				throw badRequest("Email verification token is invalid or expired");
+			}
+
+			const user = await users.markEmailVerified(verification.userId, now);
+
+			if (!user) {
+				throw badRequest("Email verification token is invalid or expired");
+			}
+		});
+
+		return { ok: true };
+	}
 }
 
 function isUniqueViolation(error: unknown) {
@@ -192,13 +254,17 @@ function hashToken(token: string) {
 }
 
 function buildPasswordResetUrl(token: string) {
+	return buildTokenUrl(env.PASSWORD_RESET_URL, token);
+}
+
+function buildTokenUrl(template: string, token: string) {
 	const encodedToken = encodeURIComponent(token);
 
-	if (env.PASSWORD_RESET_URL.includes("{token}")) {
-		return env.PASSWORD_RESET_URL.replace("{token}", encodedToken);
+	if (template.includes("{token}")) {
+		return template.replace("{token}", encodedToken);
 	}
 
-	const url = new URL(env.PASSWORD_RESET_URL);
+	const url = new URL(template);
 	url.searchParams.set("token", token);
 
 	return url.toString();

@@ -4,7 +4,12 @@ import { z } from "zod";
 import { AuthService } from "./auth.service";
 
 const loginBodySchema = z.object({
-	identifier: z.string().trim().min(1).max(254),
+	email: z
+		.string()
+		.trim()
+		.email()
+		.max(254)
+		.transform((email) => email.toLowerCase()),
 	password: z.string().min(8).max(128),
 });
 
@@ -16,7 +21,6 @@ const registerBodySchema = z.object({
 		.max(254)
 		.transform((email) => email.toLowerCase()),
 	password: z.string().min(8).max(128),
-	username: z.string().trim().min(1).max(64),
 	nickname: z.string().trim().min(1).max(64),
 });
 
@@ -32,6 +36,10 @@ const forgotPasswordBodySchema = z.object({
 const resetPasswordBodySchema = z.object({
 	token: z.string().trim().min(1).max(512),
 	password: z.string().min(8).max(128),
+});
+
+const verifyEmailBodySchema = z.object({
+	token: z.string().trim().min(1).max(512),
 });
 
 export function createAuthRoutes(jwtSecret: string) {
@@ -58,5 +66,9 @@ export function createAuthRoutes(jwtSecret: string) {
 		.post("/password/reset", async ({ body }) => {
 			const input = resetPasswordBodySchema.parse(body);
 			return authService.resetPassword(input);
+		})
+		.post("/email/verify", async ({ body }) => {
+			const input = verifyEmailBodySchema.parse(body);
+			return authService.verifyEmail(input);
 		});
 }

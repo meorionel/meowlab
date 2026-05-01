@@ -17,6 +17,7 @@ const envSchema = z.object({
 	SMTP_USER: z.string().min(1).optional(),
 	SMTP_PASS: z.string().min(1).optional(),
 	SMTP_FROM: z.string().min(1).optional(),
+	EMAIL_VERIFICATION_URL: z.string().url().default("http://127.0.0.1:3001/auth/verify-email?token={token}"),
 	PASSWORD_RESET_URL: z.string().url().default("http://127.0.0.1:3001/auth/reset-password?token={token}"),
 });
 

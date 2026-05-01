@@ -9,7 +9,7 @@ export type ApiErrorBody = {
 export type User = {
 	id: string;
 	email: string;
-	username: string;
+	uid: string;
 };
 
 export type Cat = {
@@ -28,15 +28,22 @@ export type Room = {
 };
 
 export type LoginRequest = {
-	identifier: string;
+	email: string;
 	password: string;
 };
 
 export type RegisterRequest = {
 	email: string;
 	password: string;
-	username: string;
 	nickname: string;
+};
+
+export type VerifyEmailRequest = {
+	token: string;
+};
+
+export type OkResponse = {
+	ok: true;
 };
 
 export type AuthSession = {
@@ -63,7 +70,7 @@ export type RoomMap = {
 
 export type RoomMember = {
 	userId: string;
-	username: string;
+	uid: string;
 	cat: Pick<Cat, "id" | "name" | "mood" | "affection">;
 	position?: CatPosition;
 };
@@ -78,7 +85,7 @@ export type RoomState = {
 export type RoomListItem = {
 	id: string;
 	ownerUserId: string;
-	ownerUsername: string;
+	ownerUid: string;
 	memberCount: number;
 	isOwner: boolean;
 };

@@ -12,6 +12,10 @@ type MailerConfig = {
 export class Mailer {
 	constructor(private readonly config: MailerConfig) {}
 
+	isConfigured() {
+		return Boolean(this.config.host && this.config.from);
+	}
+
 	async sendTestEmail(to: string) {
 		const transporter = this.createTransporter();
 		const sentAt = new Date().toISOString();
@@ -57,8 +61,30 @@ export class Mailer {
 		});
 	}
 
+	async sendEmailVerificationEmail(to: string, verificationUrl: string) {
+		const transporter = this.createTransporter();
+
+		await transporter.sendMail({
+			from: this.config.from!,
+			to,
+			subject: "Verify your Meowlab email",
+			text: [
+				"Welcome to Meowlab.",
+				"",
+				`Open this link within 24 hours to verify your email: ${verificationUrl}`,
+				"",
+				"If you did not create a Meowlab account, you can ignore this email.",
+			].join("\n"),
+			html: [
+				"<p>Welcome to Meowlab.</p>",
+				`<p><a href="${escapeHtml(verificationUrl)}">Verify your email</a></p>`,
+				"<p>This link expires in 24 hours. If you did not create a Meowlab account, you can ignore this email.</p>",
+			].join(""),
+		});
+	}
+
 	private createTransporter() {
-		if (!this.config.host || !this.config.from) {
+		if (!this.isConfigured()) {
 			throw new Error("SMTP_HOST and SMTP_FROM must be configured before sending emails");
 		}
 

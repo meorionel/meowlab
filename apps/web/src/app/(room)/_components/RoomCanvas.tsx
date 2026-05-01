@@ -563,7 +563,7 @@ const drawCat = (Pixi: PixiModule, member: RoomMember, texture: PixiTexture, isO
 	sprite.scale.set((isOwnCat ? CAT_SCALE : CAT_SCALE * 0.94) * viewportScale);
 
 	const label = new Pixi.Text({
-		text: member.cat.name || member.username,
+		text: member.cat.name || member.uid,
 		style: {
 			fontFamily: PIXEL_FONT_FAMILY,
 			fontSize: 14 * viewportScale,
@@ -674,7 +674,7 @@ const syncSceneMembers = (
 
 		animatedCat.target = target;
 		animatedCat.animation = animation;
-		const nextLabel = member.cat.name || member.username;
+		const nextLabel = member.cat.name || member.uid;
 		if (animatedCat.label.text !== nextLabel) {
 			animatedCat.label.text = nextLabel;
 		}

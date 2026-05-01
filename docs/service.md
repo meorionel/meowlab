@@ -26,6 +26,7 @@ SMTP_PORT=587
 SMTP_USER=smtp-user
 SMTP_PASS=smtp-password
 SMTP_FROM="Meowlab <no-reply@example.com>"
+EMAIL_VERIFICATION_URL=http://127.0.0.1:3001/auth/verify-email?token={token}
 PASSWORD_RESET_URL=http://127.0.0.1:3001/auth/reset-password?token={token}
 ```
 
@@ -34,7 +35,8 @@ CORS 配置：
 - `CORS_ORIGINS`: 允许跨域访问的前端 Origin，多个值用英文逗号分隔。
 - `CORS_ORIGINS=*`: 允许所有 Origin，适合本地开发。
 - `CORS_CREDENTIALS`: 是否允许浏览器携带 credentials，当前接口使用 `Authorization` header，通常保持 `false` 即可。
-- `SMTP_HOST`、`SMTP_PORT`、`SMTP_USER`、`SMTP_PASS`、`SMTP_FROM`: 忘记密码邮件使用的 SMTP 配置；`SMTP_USER`/`SMTP_PASS` 可按邮件服务要求配置。
+- `SMTP_HOST`、`SMTP_PORT`、`SMTP_USER`、`SMTP_PASS`、`SMTP_FROM`: 邮箱验证和忘记密码邮件使用的 SMTP 配置；`SMTP_USER`/`SMTP_PASS` 可按邮件服务要求配置。
+- `EMAIL_VERIFICATION_URL`: 邮箱验证前端地址，必须包含 `{token}` 占位符，服务端会替换为一次性验证 token。
 - `PASSWORD_RESET_URL`: 重置密码前端地址，必须包含 `{token}` 占位符，服务端会替换为一次性重置 token。
 
 本地前端示例：
@@ -67,7 +69,7 @@ GET /health
 
 ## 鉴权
 
-除 `POST /auth/register`、`POST /auth/login`、`POST /auth/password/forgot`、`POST /auth/password/reset` 和 `GET /health` 外，REST API 都需要 JWT。
+除 `POST /auth/register`、`POST /auth/login`、`POST /auth/email/verify`、`POST /auth/password/forgot`、`POST /auth/password/reset` 和 `GET /health` 外，REST API 都需要 JWT。
 
 请求头：
 
@@ -89,7 +91,7 @@ WebSocket 通过 query 参数传 token：
 type User = {
 	id: string;
 	email: string;
-	username: string;
+	uid: string;
 };
 ```
 
@@ -124,7 +126,7 @@ type RoomState = {
 	ownerUserId: string;
 	members: Array<{
 		userId: string;
-		username: string;
+		uid: string;
 		cat: {
 			id: string;
 			name: string;
@@ -144,7 +146,7 @@ type RoomState = {
 ```ts
 type EmailVerification = {
 	id: string;
-	purpose: "password_reset";
+	purpose: "email_verification" | "password_reset";
 	email: string;
 	userId: string;
 	tokenHash: string;
@@ -160,7 +162,7 @@ type EmailVerification = {
 - 房间最多 20 人。
 - 每个用户同一时间只能在一个房间中。
 - 加入新房间时，服务端会先移除旧房间成员关系。
-- 忘记密码 token 只在邮件链接中出现一次，数据库仅保存 SHA-256 哈希。
+- 邮箱验证和忘记密码 token 只在邮件链接中出现一次，数据库仅保存 SHA-256 哈希。
 
 ## REST API
 
@@ -177,7 +179,6 @@ Content-Type: application/json
 {
 	"email": "alice@example.com",
 	"password": "password123",
-	"username": "alice",
 	"nickname": "Mochi"
 }
 ```
@@ -186,10 +187,10 @@ Content-Type: application/json
 
 - `email` 会被 `trim` 并转为小写，必须是合法邮箱，最长 254。
 - `password` 长度范围：8 到 128。
-- `username` 会被 `trim`，长度范围：1 到 64，必须唯一。
 - `nickname` 会被 `trim`，长度范围：1 到 64，并保存为小猫名字。
 - 注册只创建用户和小猫，不自动登录，不创建个人房间。
-- 旧的 username-only 自动建号登录已废弃。
+- 注册成功后，服务端会创建 24 小时有效的邮箱验证 token，并发送 `EMAIL_VERIFICATION_URL` 配置的验证链接。
+- `uid` 由系统生成，格式为 9 位数字字符串，例如 `000000001`。
 
 响应：
 
@@ -198,7 +199,7 @@ Content-Type: application/json
 	"user": {
 		"id": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
 		"email": "alice@example.com",
-		"username": "alice"
+		"uid": "000000001"
 	},
 	"cat": {
 		"id": "2b625d2e-9cce-41ca-b535-0df1c3d7150c",
@@ -223,16 +224,17 @@ Content-Type: application/json
 
 ```json
 {
-	"identifier": "alice@example.com",
+	"email": "alice@example.com",
 	"password": "password123"
 }
 ```
 
 规则：
 
-- `identifier` 会被 `trim`，支持邮箱或用户名。
+- `email` 会被 `trim` 并转为小写，必须是合法邮箱，最长 254。
 - `password` 长度范围：8 到 128。
 - 用户不存在或密码错误时统一返回 `401 UNAUTHORIZED`。
+- 邮箱未验证时返回 `401 UNAUTHORIZED`，需要先完成邮箱验证。
 - 用户登录后如果没有个人房间，会自动创建个人房间。
 - 用户登录后如果当前不在任何房间，会自动进入自己的房间。
 
@@ -244,7 +246,7 @@ Content-Type: application/json
 	"user": {
 		"id": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
 		"email": "alice@example.com",
-		"username": "alice"
+		"uid": "000000001"
 	},
 	"cat": {
 		"id": "2b625d2e-9cce-41ca-b535-0df1c3d7150c",
@@ -338,7 +340,7 @@ Authorization: Bearer <token>
 	"user": {
 		"id": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
 		"email": "alice@example.com",
-		"username": "alice"
+		"uid": "000000001"
 	},
 	"cat": {
 		"id": "2b625d2e-9cce-41ca-b535-0df1c3d7150c",
@@ -385,7 +387,7 @@ roomId: uuid
 	"members": [
 		{
 			"userId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
-			"username": "alice",
+			"uid": "000000001",
 			"cat": {
 				"id": "2b625d2e-9cce-41ca-b535-0df1c3d7150c",
 				"name": "Mochi",
@@ -475,7 +477,7 @@ GET /ws/room?token=<token>&roomId=<roomId>
 		"members": [
 			{
 				"userId": "a9a7e88a-8e5a-4fb3-9587-0d496dd58189",
-				"username": "alice",
+				"uid": "000000001",
 				"cat": {
 					"id": "2b625d2e-9cce-41ca-b535-0df1c3d7150c",
 					"name": "Mochi",
@@ -563,7 +565,7 @@ Zod 校验错误会附带 `issues`：
 | 401  | `UNAUTHORIZED`   | 缺少 token、token 无效   |
 | 403  | `FORBIDDEN`      | 已保留，当前阶段较少使用 |
 | 404  | `NOT_FOUND`      | 用户或房间不存在         |
-| 409  | `CONFLICT`       | 注册邮箱或用户名已存在   |
+| 409  | `CONFLICT`       | 注册邮箱已存在           |
 | 409  | `ROOM_FULL`      | 房间人数已达到 20        |
 | 500  | `INTERNAL_ERROR` | 服务端未知错误           |
 

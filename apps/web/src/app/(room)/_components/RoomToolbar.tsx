@@ -9,7 +9,7 @@ import { cn } from "@/shared/utils/cn";
 import styles from "./RoomToolbar.module.css";
 
 type RoomToolbarProps = {
-	currentUsername: string;
+	currentUid: string;
 	roomId: string;
 	memberCount: number;
 	socketStatus: RoomSocketStatus;
@@ -31,7 +31,7 @@ const statusStyles: Record<RoomSocketStatus, string> = {
 };
 
 export const RoomToolbar = ({
-	currentUsername,
+	currentUid,
 	roomId,
 	memberCount,
 	socketStatus,
@@ -86,7 +86,7 @@ export const RoomToolbar = ({
 							<div className="mb-4 flex items-start justify-between gap-3 pr-12">
 								<div className="min-w-0">
 									<p className="text-xl text-[#9b764f]">player</p>
-									<p className="truncate text-3xl text-[#6f513b]">{currentUsername}</p>
+									<p className="truncate text-3xl text-[#6f513b]">{currentUid}</p>
 								</div>
 							</div>
 
@@ -125,7 +125,7 @@ export const RoomToolbar = ({
 												className={cn(styles.roomButton, isCurrentRoom && styles.currentRoomButton)}
 											>
 												<span className="flex items-center justify-between gap-3 text-2xl text-[#6f513b]">
-													<span className="min-w-0 truncate">{room.ownerUsername}</span>
+													<span className="min-w-0 truncate">{room.ownerUid}</span>
 													<span>{room.memberCount}/20</span>
 												</span>
 												<span className="mt-1 flex items-center justify-between gap-3 text-lg text-[#9b764f]">

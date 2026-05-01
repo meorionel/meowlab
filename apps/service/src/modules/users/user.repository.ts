@@ -1,10 +1,9 @@
-import { eq, or } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { DbClient } from "../../db/client";
 import { cats, rooms, users, type Cat, type Room, type User } from "../../db/schema";
 
 export type CreateUserWithCatInput = {
 	email: string;
-	username: string;
 	passwordHash: string;
 	catName: string;
 };
@@ -28,24 +27,18 @@ export class UserRepository {
 		return user ?? null;
 	}
 
-	async findByUsername(username: string): Promise<User | null> {
-		const [user] = await this.db.select().from(users).where(eq(users.username, username)).limit(1);
-
-		return user ?? null;
-	}
-
-	async findByIdentifier(identifier: string): Promise<User | null> {
-		const [user] = await this.db
-			.select()
-			.from(users)
-			.where(or(eq(users.email, identifier.toLowerCase()), eq(users.username, identifier)))
-			.limit(1);
-
-		return user ?? null;
-	}
-
 	async updatePasswordHash(userId: string, passwordHash: string): Promise<User | null> {
 		const [user] = await this.db.update(users).set({ passwordHash, updatedAt: new Date() }).where(eq(users.id, userId)).returning();
+
+		return user ?? null;
+	}
+
+	async markEmailVerified(userId: string, verifiedAt: Date): Promise<User | null> {
+		const [user] = await this.db
+			.update(users)
+			.set({ emailVerifiedAt: verifiedAt, updatedAt: verifiedAt })
+			.where(eq(users.id, userId))
+			.returning();
 
 		return user ?? null;
 	}
@@ -55,7 +48,6 @@ export class UserRepository {
 			.insert(users)
 			.values({
 				email: input.email,
-				username: input.username,
 				passwordHash: input.passwordHash,
 			})
 			.returning();
@@ -82,7 +74,7 @@ export class UserRepository {
 		return cat ?? null;
 	}
 
-	async createCatIfMissing(user: Pick<User, "id" | "username">): Promise<Cat> {
+	async createCatIfMissing(user: Pick<User, "id" | "uid">): Promise<Cat> {
 		const existing = await this.findCatByUserId(user.id);
 
 		if (existing) {
@@ -93,7 +85,7 @@ export class UserRepository {
 			.insert(cats)
 			.values({
 				userId: user.id,
-				name: user.username,
+				name: user.uid,
 				mood: "calm",
 				affection: 0,
 			})

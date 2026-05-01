@@ -3,6 +3,7 @@ import type { DbClient } from "../../db/client";
 import { emailVerifications, type EmailVerification } from "../../db/schema";
 
 export const EMAIL_VERIFICATION_PURPOSES = {
+	EMAIL_VERIFICATION: "email_verification",
 	PASSWORD_RESET: "password_reset",
 } as const;
 

@@ -2,7 +2,7 @@ import type { RoomMap } from "./room-map";
 
 export type RoomStateMember = {
 	userId: string;
-	username: string;
+	uid: string;
 	cat: {
 		id: string;
 		name: string;
@@ -25,7 +25,7 @@ export type RoomState = {
 export type RoomListItem = {
 	id: string;
 	ownerUserId: string;
-	ownerUsername: string;
+	ownerUid: string;
 	memberCount: number;
 	isOwner: boolean;
 };

@@ -21,14 +21,13 @@ type AuthPanelProps = {
 };
 
 const emptyLoginValues: LoginRequest = {
-	identifier: "",
+	email: "",
 	password: "",
 };
 
 const emptyRegisterValues: RegisterRequest = {
 	email: "",
 	password: "",
-	username: "",
 	nickname: "",
 };
 
@@ -54,7 +53,7 @@ export const AuthPanel = ({ error, notice, isLoading = false, mode, onModeChange
 
 		const didRegister = await onRegister(registerValues);
 		if (didRegister) {
-			setLoginValues({ identifier: registerValues.email.trim(), password: "" });
+			setLoginValues({ email: registerValues.email.trim(), password: "" });
 			setRegisterValues(emptyRegisterValues);
 		}
 	};
@@ -92,12 +91,13 @@ export const AuthPanel = ({ error, notice, isLoading = false, mode, onModeChange
 					{mode === "login" ? (
 						<>
 							<PixelInput
-								value={loginValues.identifier}
-								onChange={updateLoginValue("identifier")}
-								placeholder="邮箱或用户名"
-								ariaLabel="邮箱或用户名"
-								autoComplete="username"
+								value={loginValues.email}
+								onChange={updateLoginValue("email")}
+								placeholder="邮箱"
+								ariaLabel="邮箱"
+								autoComplete="email"
 								maxLength={254}
+								type="email"
 								showCat
 								disabled={isLoading}
 							/>
@@ -123,15 +123,6 @@ export const AuthPanel = ({ error, notice, isLoading = false, mode, onModeChange
 								maxLength={254}
 								type="email"
 								showCat
-								disabled={isLoading}
-							/>
-							<PixelInput
-								value={registerValues.username}
-								onChange={updateRegisterValue("username")}
-								placeholder="用户名"
-								ariaLabel="用户名"
-								autoComplete="username"
-								maxLength={64}
 								disabled={isLoading}
 							/>
 							<PixelInput

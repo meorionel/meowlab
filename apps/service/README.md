@@ -52,6 +52,7 @@ SMTP_PORT=587
 SMTP_USER=smtp-user
 SMTP_PASS=smtp-password
 SMTP_FROM="Meowlab <no-reply@example.com>"
+EMAIL_VERIFICATION_URL=http://127.0.0.1:3001/auth/verify-email?token={token}
 PASSWORD_RESET_URL=http://127.0.0.1:3001/auth/reset-password?token={token}
 ```
 
@@ -92,12 +93,12 @@ bun run dev
 
 ```json
 {
-	"identifier": "alice@example.com",
+	"email": "alice@example.com",
 	"password": "password123"
 }
 ```
 
-返回 JWT、用户、猫、当前房间。用户必须先注册；旧的 username-only 自动建号登录已废弃。登录 identifier 支持邮箱或用户名，登录后如果用户没有个人房间，会自动创建个人房间；如果用户当前不在任何房间，会自动进入自己的房间。
+返回 JWT、用户、猫、当前房间。用户必须先注册；登录只支持邮箱和密码，登录后如果用户没有个人房间，会自动创建个人房间；如果用户当前不在任何房间，会自动进入自己的房间。
 
 `POST /auth/register`
 
@@ -105,12 +106,11 @@ bun run dev
 {
 	"email": "alice@example.com",
 	"password": "password123",
-	"username": "alice",
 	"nickname": "Mochi"
 }
 ```
 
-创建用户和小猫，`nickname` 会保存为小猫名字。注册只创建账号和小猫，不自动登录、不创建个人房间；邮箱或用户名重复时返回 `409 CONFLICT`。
+创建用户和小猫，`nickname` 会保存为小猫名字，`uid` 由系统生成。注册只创建账号和小猫，不自动登录、不创建个人房间；邮箱重复时返回 `409 CONFLICT`。
 
 `POST /auth/password/forgot`
 

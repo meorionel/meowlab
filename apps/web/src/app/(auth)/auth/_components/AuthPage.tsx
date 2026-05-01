@@ -34,10 +34,10 @@ export const AuthPage = () => {
 		setNotice(null);
 	};
 
-	const handleLogin = async ({ identifier, password }: LoginRequest) => {
-		const trimmedIdentifier = identifier.trim();
-		if (!trimmedIdentifier) {
-			setError("请输入邮箱或用户名。");
+	const handleLogin = async ({ email, password }: LoginRequest) => {
+		const trimmedEmail = email.trim();
+		if (!trimmedEmail) {
+			setError("请输入邮箱。");
 			return;
 		}
 
@@ -51,7 +51,7 @@ export const AuthPage = () => {
 		setNotice(null);
 
 		try {
-			const session = await login({ identifier: trimmedIdentifier, password });
+			const session = await login({ email: trimmedEmail, password });
 			authStorage.setToken(session.token);
 			router.replace("/");
 		} catch (loginError) {
@@ -61,18 +61,12 @@ export const AuthPage = () => {
 		}
 	};
 
-	const handleRegister = async ({ email, username, nickname, password }: RegisterRequest) => {
+	const handleRegister = async ({ email, nickname, password }: RegisterRequest) => {
 		const trimmedEmail = email.trim();
-		const trimmedUsername = username.trim();
 		const trimmedNickname = nickname.trim();
 
 		if (!trimmedEmail) {
 			setError("请输入邮箱。");
-			return false;
-		}
-
-		if (!trimmedUsername) {
-			setError("请输入用户名。");
 			return false;
 		}
 
@@ -98,12 +92,11 @@ export const AuthPage = () => {
 		try {
 			await register({
 				email: trimmedEmail,
-				username: trimmedUsername,
 				nickname: trimmedNickname,
 				password,
 			});
 			setMode("login");
-			setNotice("注册成功，请登录进入 MeowLab。");
+			setNotice("注册成功，请先查看邮箱完成验证。");
 			return true;
 		} catch (registerError) {
 			setError(getErrorMessage(registerError, "注册失败。"));
