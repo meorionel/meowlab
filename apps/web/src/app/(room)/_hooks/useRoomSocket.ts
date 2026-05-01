@@ -14,6 +14,7 @@ type UseRoomSocketOptions = {
 export const useRoomSocket = ({ token, roomId, onRoomState, onAuthError }: UseRoomSocketOptions) => {
 	const socketRef = useRef<WebSocket | null>(null);
 	const reconnectTimerRef = useRef<number | null>(null);
+	const heartbeatTimerRef = useRef<number | null>(null);
 	const didReconnectRef = useRef(false);
 	const pendingMoveRef = useRef<{ x: number; y: number } | null>(null);
 	const isRoomSocketReadyRef = useRef(false);
@@ -45,8 +46,24 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onAuthError }: UseRo
 			}
 		};
 
+		const clearHeartbeatTimer = () => {
+			if (heartbeatTimerRef.current !== null) {
+				window.clearInterval(heartbeatTimerRef.current);
+				heartbeatTimerRef.current = null;
+			}
+		};
+
+		const sendPresencePing = (socket: WebSocket) => {
+			if (socket.readyState !== WebSocket.OPEN) {
+				return;
+			}
+
+			socket.send(JSON.stringify({ type: "presence_ping" }));
+		};
+
 		const connect = () => {
 			clearReconnectTimer();
+			clearHeartbeatTimer();
 			setStatus("connecting");
 			setLastError(null);
 
@@ -60,6 +77,8 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onAuthError }: UseRo
 
 			socket.onopen = () => {
 				didReconnectRef.current = false;
+				sendPresencePing(socket);
+				heartbeatTimerRef.current = window.setInterval(() => sendPresencePing(socket), 3000);
 			};
 
 			socket.onmessage = (event) => {
@@ -93,6 +112,7 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onAuthError }: UseRo
 			};
 
 			socket.onclose = () => {
+				clearHeartbeatTimer();
 				if (socketRef.current === socket) {
 					socketRef.current = null;
 				}
@@ -108,9 +128,28 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onAuthError }: UseRo
 
 		connect();
 
+		const leaveOnPageExit = () => {
+			socketRef.current?.close();
+			socketRef.current = null;
+
+			void fetch(`${env.apiBaseUrl}/rooms/leave`, {
+				method: "POST",
+				headers: {
+					Authorization: `Bearer ${token}`,
+				},
+				keepalive: true,
+			}).catch(() => {});
+		};
+
+		window.addEventListener("pagehide", leaveOnPageExit);
+		window.addEventListener("beforeunload", leaveOnPageExit);
+
 		return () => {
 			closedByEffect = true;
+			window.removeEventListener("pagehide", leaveOnPageExit);
+			window.removeEventListener("beforeunload", leaveOnPageExit);
 			clearReconnectTimer();
+			clearHeartbeatTimer();
 			didReconnectRef.current = false;
 			socketRef.current?.close();
 			socketRef.current = null;

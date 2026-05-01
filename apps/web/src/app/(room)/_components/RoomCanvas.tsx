@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { RoomMap, RoomMember, RoomState } from "@/shared/api/types";
 
 type PixiModule = typeof import("pixi.js");
+type PixiApplication = import("pixi.js").Application;
 type PixiContainer = import("pixi.js").Container;
+type PixiDisplayObject = import("pixi.js").ContainerChild;
 type PixiSprite = import("pixi.js").Sprite;
 type PixiText = import("pixi.js").Text;
 type PixiTexture = import("pixi.js").Texture;
@@ -582,9 +584,43 @@ const drawCat = (Pixi: PixiModule, member: RoomMember, texture: PixiTexture, isO
 	return { cat, sprite, label };
 };
 
-const destroyPixiChildren = (children: unknown[]) => {
+const safeDestroyDisplayObject = (child: PixiDisplayObject, options?: { children?: boolean }) => {
+	if (child.destroyed) {
+		return;
+	}
+
+	try {
+		child.destroy(options);
+	} catch {
+		try {
+			if (!child.destroyed) {
+				child.destroy();
+			}
+		} catch {}
+	}
+};
+
+const safeDestroyApplication = (app: PixiApplication) => {
+	const canvas = app.canvas;
+
+	try {
+		app.ticker.stop();
+	} catch {}
+
+	try {
+		destroyPixiChildren(app.stage.removeChildren());
+	} catch {}
+
+	try {
+		app.destroy({ removeView: true }, false);
+	} catch {
+		canvas.parentElement?.removeChild(canvas);
+	}
+};
+
+const destroyPixiChildren = (children: PixiDisplayObject[]) => {
 	children.forEach((child) => {
-		(child as { destroy?: (options?: { children?: boolean }) => void }).destroy?.({ children: true });
+		safeDestroyDisplayObject(child, { children: true });
 	});
 };
 
@@ -605,8 +641,17 @@ const positionCat = (cat: PixiContainer, position: CanvasPosition, viewport: Roo
 };
 
 const destroyAnimatedCat = (scene: RoomScene, animatedCat: AnimatedCat) => {
-	scene.depthLayer.removeChild(animatedCat.cat);
-	animatedCat.cat.destroy({ children: true });
+	if (animatedCat.cat.destroyed) {
+		return;
+	}
+
+	try {
+		if (animatedCat.cat.parent === scene.depthLayer) {
+			scene.depthLayer.removeChild(animatedCat.cat);
+		}
+	} catch {}
+
+	safeDestroyDisplayObject(animatedCat.cat, { children: true });
 };
 
 const syncSceneMembers = (
@@ -796,7 +841,7 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 			]);
 
 			if (disposed || !containerRef.current) {
-				app.destroy();
+				safeDestroyApplication(app);
 				return;
 			}
 
@@ -812,7 +857,9 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 
 		return () => {
 			disposed = true;
-			appRef.current?.destroy(true);
+			if (appRef.current) {
+				safeDestroyApplication(appRef.current);
+			}
 			appRef.current = null;
 			pixiRef.current = null;
 			assetsRef.current = null;
@@ -831,6 +878,8 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 		app.renderer.resize(size.width, size.height);
 		destroyPixiChildren(app.stage.removeChildren());
 		sceneRef.current = null;
+		displayedPositionsRef.current.clear();
+		catAnimationStateRef.current.clear();
 
 		if (!sceneMap || !roomMapKey) {
 			return;

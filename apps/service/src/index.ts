@@ -4,6 +4,7 @@ import { env } from "./config/env";
 import { pool } from "./db/client";
 import { redis } from "./infra/redis";
 import { createAuthRoutes } from "./modules/auth/auth.routes";
+import { createFriendRoutes } from "./modules/friends/friend.routes";
 import { createRoomRoutes } from "./modules/rooms/room.routes";
 import { createTestRoutes } from "./modules/test/test.routes";
 import { toHttpError } from "./shared/errors";
@@ -18,7 +19,7 @@ const app = new Elysia()
 			origin: env.CORS_ORIGINS,
 			credentials: env.CORS_CREDENTIALS,
 			allowedHeaders: ["Content-Type", "Authorization"],
-			methods: ["GET", "POST", "OPTIONS"],
+			methods: ["GET", "POST", "DELETE", "OPTIONS"],
 		}),
 	)
 	.onError(({ error, set }) => {
@@ -34,6 +35,7 @@ const app = new Elysia()
 	.get("/health", () => ({ ok: true }))
 	.use(createAuthRoutes(env.JWT_SECRET))
 	.use(createTestRoutes())
+	.use(createFriendRoutes(env.JWT_SECRET, hub))
 	.use(createRoomRoutes(env.JWT_SECRET, hub))
 	.use(createRoomWs(env.JWT_SECRET, hub))
 	.listen({ hostname: env.HOST, port: env.PORT });

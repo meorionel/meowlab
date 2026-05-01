@@ -25,7 +25,7 @@ export async function leaveRoomAndBroadcast(hub: RoomWebSocketHub, roomService: 
 	}
 }
 
-async function cleanupRemovedConnections(hub: RoomWebSocketHub, roomService: RoomService, removedConnections: ConnectionMeta[]) {
+export async function cleanupRemovedConnections(hub: RoomWebSocketHub, roomService: RoomService, removedConnections: ConnectionMeta[]) {
 	const changedRoomIds = new Set<string>();
 
 	for (const meta of removedConnections) {

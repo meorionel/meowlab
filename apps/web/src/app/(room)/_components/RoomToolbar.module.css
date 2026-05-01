@@ -23,56 +23,29 @@
 	right: -12px;
 }
 
-.statTile,
-.roomButton,
-.emptyRooms,
-.roomInput {
+.memberList {
+	min-height: 0;
+	flex: 1;
+	padding-right: 4px;
+	overflow-y: auto;
+}
+
+.memberList > * + * {
+	margin-top: 8px;
+}
+
+.memberItem,
+.emptyState {
 	border: 3px solid #b78a62;
 	background: #f6e0b8;
 	box-shadow: inset 0 0 0 3px rgba(255, 247, 218, 0.55);
 }
 
-.statTile {
-	min-width: 0;
+.memberItem {
 	padding: 8px 12px;
 }
 
-.roomList {
-	min-height: 0;
-	flex: 1;
-	margin-top: 12px;
-	padding-right: 4px;
-	overflow-y: auto;
-}
-
-.roomList > * + * {
-	margin-top: 8px;
-}
-
-.roomButton {
-	width: 100%;
-	padding: 8px 12px;
-	text-align: left;
-	transition:
-		filter 120ms ease,
-		transform 120ms ease;
-}
-
-.roomButton:hover:not(:disabled) {
-	filter: brightness(1.04);
-	transform: translateY(-1px);
-}
-
-.roomButton:disabled {
-	cursor: var(--game-cursor), not-allowed;
-	opacity: 0.74;
-}
-
-.currentRoomButton {
-	background: #e8d69a;
-}
-
-.emptyRooms {
+.emptyState {
 	padding: 20px 12px;
 	color: #9b764f;
 	font-size: 1.5rem;
@@ -80,67 +53,10 @@
 	text-align: center;
 }
 
-.joinForm {
+.leaveButton {
+	display: flex;
+	justify-content: flex-end;
 	margin-top: 16px;
-	padding-top: 14px;
-	border-top: 3px solid #b78a62;
-}
-
-.joinForm > * + * {
-	margin-top: 12px;
-}
-
-.roomInput {
-	width: 100%;
-	padding: 8px 12px;
-	color: #6f513b;
-	font: inherit;
-	font-size: 1.5rem;
-	line-height: 2rem;
-	outline: none;
-}
-
-.roomInput::placeholder {
-	color: rgba(155, 118, 79, 0.65);
-}
-
-.roomInput:focus {
-	filter: brightness(1.04);
-}
-
-.textButton,
-.actionButton {
-	border: 3px solid #b78a62;
-	background: #e8d69a;
-	box-shadow: inset 0 0 0 3px rgba(255, 247, 218, 0.45);
-	color: #6f513b;
-	transition:
-		filter 120ms ease,
-		transform 120ms ease;
-}
-
-.textButton {
-	padding: 4px 12px;
-	font-size: 1.25rem;
-	line-height: 1.75rem;
-}
-
-.actionButton {
-	padding: 8px 14px;
-	font-size: 1.5rem;
-	line-height: 2rem;
-}
-
-.textButton:hover:not(:disabled),
-.actionButton:hover:not(:disabled) {
-	filter: brightness(1.05);
-	transform: translateY(-1px);
-}
-
-.textButton:disabled,
-.actionButton:disabled {
-	cursor: var(--game-cursor), not-allowed;
-	opacity: 0.65;
 }
 
 .errorMessage {

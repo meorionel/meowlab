@@ -1,61 +1,30 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { FormEvent, useState } from "react";
-import type { RoomListItem, RoomSocketStatus } from "@/shared/api/types";
-import { PixelCardMenu } from "@/shared/components/pixel";
-import { cn } from "@/shared/utils/cn";
+import type { RoomMember } from "@/shared/api/types";
+import { PixelCardMenu, PixelIconButton } from "@/shared/components/pixel";
 
 import styles from "./RoomToolbar.module.css";
 
 type RoomToolbarProps = {
-	currentUid: string;
-	roomId: string;
-	memberCount: number;
-	socketStatus: RoomSocketStatus;
+	canLeaveRoom: boolean;
 	error?: string | null;
 	isOpen: boolean;
-	isJoining?: boolean;
-	isLoadingRooms?: boolean;
-	rooms: RoomListItem[];
+	isLeavingRoom?: boolean;
+	members: RoomMember[];
 	onClose: () => void;
-	onJoinRoom: (roomId: string) => Promise<void>;
-	onLogout: () => void;
-	onRefreshRooms: () => Promise<void>;
-};
-
-const statusStyles: Record<RoomSocketStatus, string> = {
-	connected: "bg-[#7acb55]",
-	connecting: "bg-[#ffd166]",
-	disconnected: "bg-[#e76f51]",
+	onLeaveRoom: () => void;
 };
 
 export const RoomToolbar = ({
-	currentUid,
-	roomId,
-	memberCount,
-	socketStatus,
+	canLeaveRoom,
 	error,
 	isOpen,
-	isJoining = false,
-	isLoadingRooms = false,
-	rooms,
+	isLeavingRoom = false,
+	members,
 	onClose,
-	onJoinRoom,
-	onLogout,
-	onRefreshRooms,
+	onLeaveRoom,
 }: RoomToolbarProps) => {
-	const [targetRoomId, setTargetRoomId] = useState("");
-
-	const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-		event.preventDefault();
-		await onJoinRoom(targetRoomId);
-	};
-
-	const handleJoin = async (nextRoomId: string) => {
-		await onJoinRoom(nextRoomId);
-	};
-
 	return (
 		<AnimatePresence>
 			{isOpen ? (
@@ -83,83 +52,33 @@ export const RoomToolbar = ({
 							closeLabel="close rooms"
 							onClose={onClose}
 						>
-							<div className="mb-4 flex items-start justify-between gap-3 pr-12">
-								<div className="min-w-0">
-									<p className="text-xl text-[#9b764f]">player</p>
-									<p className="truncate text-3xl text-[#6f513b]">{currentUid}</p>
-								</div>
-							</div>
-
-							<div className="grid grid-cols-2 gap-2 text-xl">
-								<div className={styles.statTile}>
-									<p className="text-[#9b764f]">cats</p>
-									<p className="text-2xl text-[#6f513b]">{memberCount}/20</p>
-								</div>
-								<div className={styles.statTile}>
-									<p className="text-[#9b764f]">socket</p>
-									<p className="flex items-center gap-2 text-2xl text-[#6f513b]">
-										<span className={cn("h-3 w-3 rounded-full border-2 border-[#8d6748]", statusStyles[socketStatus])} />
-										{socketStatus}
-									</p>
-								</div>
-							</div>
-
-							<div className="mt-4 flex items-center justify-between gap-2">
-								<p className="text-3xl text-[#6f513b]">rooms</p>
-								<button disabled={isLoadingRooms} type="button" onClick={onRefreshRooms} className={styles.textButton}>
-									{isLoadingRooms ? "..." : "refresh"}
-								</button>
-							</div>
-
-							<div className={styles.roomList}>
-								{rooms.length > 0 ? (
-									rooms.map((room) => {
-										const isCurrentRoom = room.id === roomId;
-
-										return (
-											<button
-												key={room.id}
-												type="button"
-												disabled={isJoining || isCurrentRoom}
-												onClick={() => void handleJoin(room.id)}
-												className={cn(styles.roomButton, isCurrentRoom && styles.currentRoomButton)}
-											>
-												<span className="flex items-center justify-between gap-3 text-2xl text-[#6f513b]">
-													<span className="min-w-0 truncate">{room.ownerUid}</span>
-													<span>{room.memberCount}/20</span>
-												</span>
-												<span className="mt-1 flex items-center justify-between gap-3 text-lg text-[#9b764f]">
-													<span className="min-w-0 truncate">{room.id}</span>
-													<span>{isCurrentRoom ? "current" : room.isOwner ? "mine" : "join"}</span>
-												</span>
-											</button>
-										);
-									})
+							<div className={styles.memberList}>
+								{members.length > 0 ? (
+									members.map((member) => (
+										<div key={member.userId} className={styles.memberItem}>
+											<p className="truncate text-2xl text-[#6f513b]">{member.cat.name || member.uid}</p>
+											<p className="truncate text-lg text-[#9b764f]">{member.uid}</p>
+										</div>
+									))
 								) : (
-									<div className={styles.emptyRooms}>no rooms</div>
+									<div className={styles.emptyState}>no cats</div>
 								)}
 							</div>
 
-							<form onSubmit={handleSubmit} className={styles.joinForm}>
-								<label className="block">
-									<span className="mb-1 block text-xl text-[#9b764f]">room id</span>
-									<input
-										value={targetRoomId}
-										onChange={(event) => setTargetRoomId(event.target.value)}
-										placeholder="room id"
-										className={styles.roomInput}
+							{canLeaveRoom ? (
+								<div className={styles.leaveButton}>
+									<PixelIconButton
+										type="button"
+										onClick={onLeaveRoom}
+										disabled={isLeavingRoom}
+										aria-label="leave room"
+										spriteName="logout.png"
+										spritePath="/game/ui/button"
+										title="leave room"
+										interaction="scale"
 									/>
-								</label>
-
-								<div className="grid grid-cols-[1fr_auto] gap-2">
-									<button disabled={isJoining} type="submit" className={styles.actionButton}>
-										{isJoining ? "joining..." : "join"}
-									</button>
-									<button type="button" onClick={onLogout} className={styles.actionButton}>
-										logout
-									</button>
 								</div>
-							</form>
+							) : null}
 
 							{error ? <p className={styles.errorMessage}>{error}</p> : null}
 						</PixelCardMenu>

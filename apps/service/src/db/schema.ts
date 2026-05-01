@@ -85,10 +85,55 @@ export const emailVerifications = pgTable(
 	],
 );
 
+export const friendRequests = pgTable(
+	"friend_requests",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		requesterUserId: uuid("requester_user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		receiverUserId: uuid("receiver_user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		status: varchar("status", { length: 16 }).notNull().default("pending"),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+		updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+		respondedAt: timestamp("responded_at", { withTimezone: true }),
+	},
+	(table) => [
+		index("friend_requests_requester_status_idx").on(table.requesterUserId, table.status),
+		index("friend_requests_receiver_status_idx").on(table.receiverUserId, table.status),
+		index("friend_requests_pair_status_idx").on(table.requesterUserId, table.receiverUserId, table.status),
+	],
+);
+
+export const friendships = pgTable(
+	"friendships",
+	{
+		id: uuid("id").primaryKey().defaultRandom(),
+		userId: uuid("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		friendUserId: uuid("friend_user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		uniqueIndex("friendships_pair_unique").on(table.userId, table.friendUserId),
+		index("friendships_user_id_idx").on(table.userId),
+		index("friendships_friend_user_id_idx").on(table.friendUserId),
+	],
+);
+
 export const usersRelations = relations(users, ({ one, many }) => ({
 	cat: one(cats),
 	ownedRoom: one(rooms),
 	memberships: many(roomMembers),
+	sentFriendRequests: many(friendRequests, { relationName: "sentFriendRequests" }),
+	receivedFriendRequests: many(friendRequests, { relationName: "receivedFriendRequests" }),
+	friendships: many(friendships, { relationName: "userFriendships" }),
+	friendOf: many(friendships, { relationName: "friendUserFriendships" }),
 }));
 
 export const catsRelations = relations(cats, ({ one }) => ({
@@ -124,8 +169,36 @@ export const emailVerificationsRelations = relations(emailVerifications, ({ one 
 	}),
 }));
 
+export const friendRequestsRelations = relations(friendRequests, ({ one }) => ({
+	requester: one(users, {
+		fields: [friendRequests.requesterUserId],
+		references: [users.id],
+		relationName: "sentFriendRequests",
+	}),
+	receiver: one(users, {
+		fields: [friendRequests.receiverUserId],
+		references: [users.id],
+		relationName: "receivedFriendRequests",
+	}),
+}));
+
+export const friendshipsRelations = relations(friendships, ({ one }) => ({
+	user: one(users, {
+		fields: [friendships.userId],
+		references: [users.id],
+		relationName: "userFriendships",
+	}),
+	friend: one(users, {
+		fields: [friendships.friendUserId],
+		references: [users.id],
+		relationName: "friendUserFriendships",
+	}),
+}));
+
 export type User = typeof users.$inferSelect;
 export type Cat = typeof cats.$inferSelect;
 export type Room = typeof rooms.$inferSelect;
 export type RoomMember = typeof roomMembers.$inferSelect;
 export type EmailVerification = typeof emailVerifications.$inferSelect;
+export type FriendRequest = typeof friendRequests.$inferSelect;
+export type Friendship = typeof friendships.$inferSelect;

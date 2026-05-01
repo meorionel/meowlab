@@ -4,12 +4,21 @@ import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { getMe } from "@/shared/api/auth";
+import {
+	acceptFriendRequest,
+	cancelFriendRequest,
+	declineFriendRequest,
+	deleteFriend as deleteFriendApi,
+	listFriends,
+	sendFriendRequest,
+} from "@/shared/api/friends";
 import { ApiError } from "@/shared/api/http";
-import { getRoom, joinRoom, leaveRoom, listRooms } from "@/shared/api/rooms";
-import type { Room, RoomListItem, RoomState, User } from "@/shared/api/types";
+import { getRoom, joinRoom, leaveRoom } from "@/shared/api/rooms";
+import type { FriendsResponse, Room, RoomState, User } from "@/shared/api/types";
 import { PixelIconButton } from "@/shared/components/pixel";
 import { authStorage } from "@/shared/storage/authStorage";
 
+import { FriendMenu } from "./FriendMenu";
 import { RoomCanvas } from "./RoomCanvas";
 import styles from "./RoomPage.module.css";
 import { RoomToolbar } from "./RoomToolbar";
@@ -33,12 +42,16 @@ export const RoomPage = () => {
 	const [currentUser, setCurrentUser] = useState<User | null>(null);
 	const [currentRoom, setCurrentRoom] = useState<Room | null>(null);
 	const [roomState, setRoomState] = useState<RoomState | null>(null);
-	const [rooms, setRooms] = useState<RoomListItem[]>([]);
+	const [friendsData, setFriendsData] = useState<FriendsResponse | null>(null);
 	const [isRoomDrawerOpen, setIsRoomDrawerOpen] = useState(false);
+	const [isFriendMenuOpen, setIsFriendMenuOpen] = useState(false);
 	const [isBooting, setIsBooting] = useState(true);
 	const [isJoining, setIsJoining] = useState(false);
-	const [isLoadingRooms, setIsLoadingRooms] = useState(false);
+	const [isLeavingRoom, setIsLeavingRoom] = useState(false);
+	const [isLoadingFriends, setIsLoadingFriends] = useState(false);
+	const [isFriendMutationPending, setIsFriendMutationPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const [friendError, setFriendError] = useState<string | null>(null);
 
 	const clearSessionState = useCallback(() => {
 		authStorage.clear();
@@ -46,8 +59,9 @@ export const RoomPage = () => {
 		setCurrentUser(null);
 		setCurrentRoom(null);
 		setRoomState(null);
-		setRooms([]);
+		setFriendsData(null);
 		setIsRoomDrawerOpen(false);
+		setIsFriendMenuOpen(false);
 	}, []);
 
 	const handleTokenExpired = useCallback(() => {
@@ -61,27 +75,27 @@ export const RoomPage = () => {
 		setCurrentRoom({ id: state.roomId, ownerUserId: state.ownerUserId });
 	}, []);
 
-	const { status: socketStatus, lastError: socketError, sendCatMove } = useRoomSocket({
+	const { lastError: socketError, sendCatMove } = useRoomSocket({
 		token,
 		roomId: currentRoom?.id ?? null,
 		onRoomState: applyRoomState,
 		onAuthError: handleTokenExpired,
 	});
 
-	const loadRooms = useCallback(
+	const loadFriendsData = useCallback(
 		async (authToken: string) => {
-			setIsLoadingRooms(true);
+			setIsLoadingFriends(true);
 
 			try {
-				setRooms(await listRooms(authToken));
-			} catch (roomsError) {
-				if (roomsError instanceof ApiError && roomsError.status === 401) {
+				setFriendsData(await listFriends(authToken));
+			} catch (friendsError) {
+				if (friendsError instanceof ApiError && friendsError.status === 401) {
 					handleTokenExpired();
 				} else {
-					setError(getErrorMessage(roomsError, "Failed to load rooms."));
+					setFriendError(getErrorMessage(friendsError, "Failed to load friends."));
 				}
 			} finally {
-				setIsLoadingRooms(false);
+				setIsLoadingFriends(false);
 			}
 		},
 		[handleTokenExpired],
@@ -104,7 +118,6 @@ export const RoomPage = () => {
 
 				const state = await getRoom(session.room.id, storedToken);
 				applyRoomState(state);
-				await loadRooms(storedToken);
 			} catch (restoreError) {
 				if (restoreError instanceof ApiError && restoreError.status === 401) {
 					handleTokenExpired();
@@ -119,12 +132,12 @@ export const RoomPage = () => {
 		};
 
 		void restoreSession();
-	}, [applyRoomState, clearSessionState, handleTokenExpired, loadRooms, router]);
+	}, [applyRoomState, clearSessionState, handleTokenExpired, router]);
 
-	const handleJoinRoom = async (roomId: string) => {
+	const handleJoinFriendRoom = async (roomId: string) => {
 		const nextRoomId = roomId.trim();
 		if (!nextRoomId) {
-			setError("roomId cannot be empty.");
+			setFriendError("roomId cannot be empty.");
 			return;
 		}
 
@@ -134,38 +147,87 @@ export const RoomPage = () => {
 		}
 
 		setIsJoining(true);
+		setFriendError(null);
 		setError(null);
 
 		try {
 			const state = await joinRoom(nextRoomId, token);
 			applyRoomState(state);
-			setIsRoomDrawerOpen(false);
-			await loadRooms(token);
+			setIsFriendMenuOpen(false);
 		} catch (joinError) {
 			if (joinError instanceof ApiError && joinError.status === 401) {
 				handleTokenExpired();
 			} else {
-				setError(getErrorMessage(joinError, "Failed to join room."));
+				setFriendError(getErrorMessage(joinError, "Failed to join friend's room."));
 			}
 		} finally {
 			setIsJoining(false);
 		}
 	};
 
-	const handleLogout = () => {
-		if (token) {
-			void leaveRoom(token).catch(() => {});
+	const handleLeaveRoom = async () => {
+		if (!token) {
+			handleTokenExpired();
+			return;
 		}
 
-		clearSessionState();
+		setIsLeavingRoom(true);
 		setError(null);
-		router.replace("/auth");
+
+		try {
+			await leaveRoom(token);
+			const session = await getMe(token);
+			setCurrentUser(session.user);
+			setCurrentRoom(session.room);
+			const state = await getRoom(session.room.id, token);
+			applyRoomState(state);
+			setIsRoomDrawerOpen(false);
+		} catch (leaveError) {
+			if (leaveError instanceof ApiError && leaveError.status === 401) {
+				handleTokenExpired();
+			} else {
+				setError(getErrorMessage(leaveError, "Failed to leave room."));
+			}
+		} finally {
+			setIsLeavingRoom(false);
+		}
 	};
 
 	const handleOpenRooms = () => {
 		setIsRoomDrawerOpen(true);
+		setIsFriendMenuOpen(false);
+	};
+
+	const handleOpenFriends = () => {
+		setIsFriendMenuOpen(true);
+		setIsRoomDrawerOpen(false);
+		setFriendError(null);
+
 		if (token) {
-			void loadRooms(token);
+			void loadFriendsData(token);
+		}
+	};
+
+	const runFriendMutation = async (action: (authToken: string) => Promise<unknown>) => {
+		if (!token) {
+			handleTokenExpired();
+			return;
+		}
+
+		setIsFriendMutationPending(true);
+		setFriendError(null);
+
+		try {
+			await action(token);
+			await loadFriendsData(token);
+		} catch (mutationError) {
+			if (mutationError instanceof ApiError && mutationError.status === 401) {
+				handleTokenExpired();
+			} else {
+				setFriendError(getErrorMessage(mutationError, "Friend action failed."));
+			}
+		} finally {
+			setIsFriendMutationPending(false);
 		}
 	};
 
@@ -198,7 +260,7 @@ export const RoomPage = () => {
 		[currentUser, sendCatMove],
 	);
 
-	const membersCount = roomState?.members.length ?? 0;
+	const members = roomState?.members ?? [];
 
 	if (isBooting) {
 		return (
@@ -230,6 +292,14 @@ export const RoomPage = () => {
 			<div className="absolute right-3 top-3 z-20 flex items-center gap-2 sm:right-5 sm:top-5">
 				<PixelIconButton
 					type="button"
+					onClick={handleOpenFriends}
+					aria-label="open friends"
+					spriteName="friend.png"
+					spritePath="/game/ui/button"
+					title="friends"
+				/>
+				<PixelIconButton
+					type="button"
 					onClick={handleOpenRooms}
 					aria-label="open rooms"
 					spriteName="house_button.png"
@@ -238,20 +308,32 @@ export const RoomPage = () => {
 				/>
 			</div>
 
-			<RoomToolbar
+			<FriendMenu
+				currentRoomId={currentRoom.id}
 				currentUid={currentUser.uid}
-				roomId={currentRoom.id}
-				memberCount={membersCount}
-				socketStatus={socketStatus}
+				error={friendError}
+				friendsData={friendsData}
+				isBusy={isFriendMutationPending}
+				isJoining={isJoining}
+				isLoading={isLoadingFriends}
+				isOpen={isFriendMenuOpen}
+				onAcceptRequest={(requestId) => runFriendMutation((authToken) => acceptFriendRequest(requestId, authToken))}
+				onAddFriend={(targetUid) => runFriendMutation((authToken) => sendFriendRequest(targetUid, authToken))}
+				onCancelRequest={(requestId) => runFriendMutation((authToken) => cancelFriendRequest(requestId, authToken))}
+				onClose={() => setIsFriendMenuOpen(false)}
+				onDeclineRequest={(requestId) => runFriendMutation((authToken) => declineFriendRequest(requestId, authToken))}
+				onDeleteFriend={(friendUserId) => runFriendMutation((authToken) => deleteFriendApi(friendUserId, authToken))}
+				onJoinFriendRoom={handleJoinFriendRoom}
+			/>
+
+			<RoomToolbar
+				canLeaveRoom={currentRoom.ownerUserId !== currentUser.id}
 				error={socketError ?? error}
 				isOpen={isRoomDrawerOpen}
-				isJoining={isJoining}
-				isLoadingRooms={isLoadingRooms}
-				rooms={rooms}
+				isLeavingRoom={isLeavingRoom}
+				members={members}
 				onClose={() => setIsRoomDrawerOpen(false)}
-				onJoinRoom={handleJoinRoom}
-				onLogout={handleLogout}
-				onRefreshRooms={() => (token ? loadRooms(token) : Promise.resolve())}
+				onLeaveRoom={handleLeaveRoom}
 			/>
 		</main>
 	);

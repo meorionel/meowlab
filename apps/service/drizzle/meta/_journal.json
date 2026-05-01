@@ -36,6 +36,13 @@
       "when": 1777636900000,
       "tag": "0004_supreme_fenris",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1777637000000,
+      "tag": "0005_many_firestar",
+      "breakpoints": true
     }
   ]
 }

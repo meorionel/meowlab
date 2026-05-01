@@ -1,6 +1,6 @@
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, eq, inArray, or } from "drizzle-orm";
 import type { DbClient } from "../../db/client";
-import { cats, roomMembers, rooms, users, type Room, type RoomMember } from "../../db/schema";
+import { cats, friendships, roomMembers, rooms, users, type Room, type RoomMember } from "../../db/schema";
 import { getRoomMap } from "./room-map";
 import type { RoomListItem, RoomState } from "./room.types";
 
@@ -83,23 +83,74 @@ export class RoomRepository {
 	}
 
 	async listRooms(viewerUserId: string): Promise<RoomListItem[]> {
-		const rows = await this.db
+		const membership = await this.findMembershipByUserId(viewerUserId);
+
+		if (!membership) {
+			return [];
+		}
+
+		const [row] = await this.db
 			.select({
 				id: rooms.id,
 				ownerUserId: rooms.ownerUserId,
 				ownerUid: users.uid,
-				memberCount: count(roomMembers.id),
 			})
 			.from(rooms)
 			.innerJoin(users, eq(rooms.ownerUserId, users.id))
-			.innerJoin(roomMembers, eq(roomMembers.roomId, rooms.id))
-			.groupBy(rooms.id, rooms.ownerUserId, rooms.createdAt, users.uid)
-			.orderBy(desc(rooms.createdAt));
+			.where(eq(rooms.id, membership.roomId))
+			.limit(1);
 
-		return rows.map((row) => ({
-			...row,
-			isOwner: row.ownerUserId === viewerUserId,
-		}));
+		if (!row) {
+			return [];
+		}
+
+		return [
+			{
+				id: row.id,
+				ownerUserId: row.ownerUserId,
+				ownerUid: row.ownerUid,
+				memberCount: await this.countMembers(row.id),
+				isOwner: row.ownerUserId === viewerUserId,
+			},
+		];
+	}
+
+	async hasFriendInRoom(userId: string, roomId: string): Promise<boolean> {
+		const [match] = await this.db
+			.select({ id: roomMembers.id })
+			.from(roomMembers)
+			.innerJoin(
+				friendships,
+				or(
+					and(eq(friendships.userId, userId), eq(friendships.friendUserId, roomMembers.userId)),
+					and(eq(friendships.friendUserId, userId), eq(friendships.userId, roomMembers.userId)),
+				),
+			)
+			.where(eq(roomMembers.roomId, roomId))
+			.limit(1);
+
+		return Boolean(match);
+	}
+
+	async hasFriendAmongUsers(userId: string, candidateUserIds: string[]): Promise<boolean> {
+		const uniqueCandidateUserIds = [...new Set(candidateUserIds.filter((candidateUserId) => candidateUserId !== userId))];
+
+		if (uniqueCandidateUserIds.length === 0) {
+			return false;
+		}
+
+		const [match] = await this.db
+			.select({ id: friendships.id })
+			.from(friendships)
+			.where(
+				or(
+					and(eq(friendships.userId, userId), inArray(friendships.friendUserId, uniqueCandidateUserIds)),
+					and(eq(friendships.friendUserId, userId), inArray(friendships.userId, uniqueCandidateUserIds)),
+				),
+			)
+			.limit(1);
+
+		return Boolean(match);
 	}
 
 	async getRoomState(roomId: string): Promise<RoomState | null> {

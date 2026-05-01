@@ -27,6 +27,12 @@ export class UserRepository {
 		return user ?? null;
 	}
 
+	async findByUid(uid: string): Promise<User | null> {
+		const [user] = await this.db.select().from(users).where(eq(users.uid, uid)).limit(1);
+
+		return user ?? null;
+	}
+
 	async updatePasswordHash(userId: string, passwordHash: string): Promise<User | null> {
 		const [user] = await this.db.update(users).set({ passwordHash, updatedAt: new Date() }).where(eq(users.id, userId)).returning();
 

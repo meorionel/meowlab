@@ -4,8 +4,11 @@ import { z } from "zod";
 import { RoomService } from "../modules/rooms/room.service";
 import { verifyToken } from "../shared/auth";
 import { AppError } from "../shared/errors";
-import { broadcastRoomIfExistsAndCleanup, broadcastRoomStateAndCleanup, leaveRoomAndBroadcast } from "./room-presence";
+import { broadcastRoomIfExistsAndCleanup, broadcastRoomStateAndCleanup, cleanupRemovedConnections, leaveRoomAndBroadcast } from "./room-presence";
 import { RoomWebSocketHub } from "./room-ws-hub";
+
+const PRESENCE_HEARTBEAT_TIMEOUT_MS = 10_000;
+const PRESENCE_SWEEP_INTERVAL_MS = 3_000;
 
 const wsQuerySchema = z.object({
 	token: z.string().min(1),
@@ -13,6 +16,9 @@ const wsQuerySchema = z.object({
 });
 
 const clientMessageSchema = z.discriminatedUnion("type", [
+	z.object({
+		type: z.literal("presence_ping"),
+	}),
 	z.object({
 		type: z.literal("cat_move"),
 		payload: z.object({
@@ -33,7 +39,14 @@ type RoomWsData = {
 };
 
 export function createRoomWs(jwtSecret: string, hub: RoomWebSocketHub) {
-	const roomService = new RoomService();
+	const roomService = new RoomService(hub);
+	setInterval(() => {
+		const removedConnections = hub.sweepStaleConnections(Date.now() - PRESENCE_HEARTBEAT_TIMEOUT_MS);
+
+		if (removedConnections.length > 0) {
+			void cleanupRemovedConnections(hub, roomService, removedConnections);
+		}
+	}, PRESENCE_SWEEP_INTERVAL_MS);
 
 	return new Elysia().use(jwt({ name: "jwt", secret: jwtSecret })).ws("/ws/room", {
 		async open(ws) {
@@ -61,13 +74,21 @@ export function createRoomWs(jwtSecret: string, hub: RoomWebSocketHub) {
 		},
 		async message(ws, rawMessage) {
 			try {
-				const meta = getRoomWsData(ws).roomMeta;
+				const data = getRoomWsData(ws);
+				const meta = data.roomMeta;
 
 				if (!meta) {
 					return;
 				}
 
 				const message = clientMessageSchema.parse(parseWsMessage(rawMessage));
+				if (data.roomConnectionId) {
+					hub.touch(data.roomConnectionId);
+				}
+
+				if (message.type === "presence_ping") {
+					return;
+				}
 
 				if (message.type === "cat_move") {
 					const roomState = await roomService.moveCat({

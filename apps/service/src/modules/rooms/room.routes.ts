@@ -11,7 +11,7 @@ const roomIdParamsSchema = z.object({
 });
 
 export function createRoomRoutes(jwtSecret: string, hub: RoomWebSocketHub) {
-	const roomService = new RoomService();
+	const roomService = new RoomService(hub);
 
 	return new Elysia()
 		.use(jwt({ name: "jwt", secret: jwtSecret }))
@@ -45,9 +45,9 @@ export function createRoomRoutes(jwtSecret: string, hub: RoomWebSocketHub) {
 					return { ok: true };
 				})
 				.get("/:roomId", async ({ headers, jwt, params }) => {
-					await requireAuth(headers, jwt);
+					const auth = await requireAuth(headers, jwt);
 					const { roomId } = roomIdParamsSchema.parse(params);
-					return roomService.getRoomState(roomId);
+					return roomService.getAccessibleRoomState(auth.userId, roomId);
 				}),
 		);
 }

@@ -1,7 +1,8 @@
 import { db } from "../../db/client";
 import type { Cat, Room, User } from "../../db/schema";
-import { badRequest, notFound, roomFull } from "../../shared/errors";
+import { badRequest, forbidden, notFound, roomFull } from "../../shared/errors";
 import { UserRepository } from "../users/user.repository";
+import type { RoomWebSocketHub } from "../../ws/room-ws-hub";
 import { clampToWalkableRoomPosition, createJoinPosition, isWalkableRoomPosition } from "./room-map";
 import { RoomRepository } from "./room.repository";
 import type { JoinRoomResult, LeaveRoomResult, RoomState } from "./room.types";
@@ -17,6 +18,8 @@ export type MeResult = {
 export class RoomService {
 	private readonly rooms = new RoomRepository(db);
 	private readonly users = new UserRepository(db);
+
+	constructor(private readonly hub?: RoomWebSocketHub) {}
 
 	async getMe(userId: string): Promise<MeResult> {
 		const user = await this.users.findById(userId);
@@ -67,6 +70,10 @@ export class RoomService {
 					roomId: null,
 					deleted: false,
 				};
+			}
+
+			if (room.ownerUserId !== userId && !(await this.hasOnlineFriendInRoom(txRooms, userId, roomId))) {
+				throw forbidden("You can only join your own room or a friend's room");
 			}
 
 			const memberCount = await txRooms.countMembers(roomId);
@@ -170,6 +177,11 @@ export class RoomService {
 		return roomState;
 	}
 
+	async getAccessibleRoomState(userId: string, roomId: string): Promise<RoomState> {
+		await this.assertCanAccessRoom(userId, roomId);
+		return this.getRoomState(roomId);
+	}
+
 	async moveCat(input: { userId: string; roomId: string; x: number; y: number }): Promise<RoomState> {
 		if (!isWalkableRoomPosition(input)) {
 			throw badRequest("Cat can only move on land");
@@ -182,6 +194,27 @@ export class RoomService {
 		}
 
 		return this.getRoomState(input.roomId);
+	}
+
+	private async assertCanAccessRoom(userId: string, roomId: string) {
+		const room = await this.rooms.findRoomById(roomId);
+
+		if (!room) {
+			throw notFound("Room not found");
+		}
+
+		const membership = await this.rooms.findMembership(userId, roomId);
+
+		if (membership || room.ownerUserId === userId || (await this.hasOnlineFriendInRoom(this.rooms, userId, roomId))) {
+			return;
+		}
+
+		throw forbidden("You can only view your own room or a friend's room");
+	}
+
+	private async hasOnlineFriendInRoom(rooms: RoomRepository, userId: string, roomId: string) {
+		const onlineRoomUserIds = this.hub?.getRoomUserIds(roomId) ?? [];
+		return rooms.hasFriendAmongUsers(userId, onlineRoomUserIds);
 	}
 }
 
