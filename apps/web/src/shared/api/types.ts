@@ -62,10 +62,43 @@ export type CatPosition = {
 	y: number;
 };
 
+export type RoomTile = string | null;
+export type RoomBackground = {
+	texture: "water";
+};
+export type RoomRenderLayer = "groundDeco" | "sort" | "top";
+export type RoomObjectPart = {
+	tileId: string;
+	layer: RoomRenderLayer;
+	rowOffset?: number;
+	columnOffset?: number;
+	depthRowOffset?: number;
+};
+export type RoomObjectCollisionCell = {
+	rowOffset: number;
+	columnOffset: number;
+};
+export type RoomObjectDefinition = {
+	label: string;
+	parts: RoomObjectPart[];
+	collision?: RoomObjectCollisionCell[];
+};
+export type RoomObjectInstance = {
+	id: string;
+	type: string;
+	row: number;
+	column: number;
+};
 export type RoomMap = {
 	tileSize: number;
-	terrain: Array<Array<string | null>>;
-	objects: Array<Array<string | null>>;
+	rows: number;
+	columns: number;
+	background: RoomBackground;
+	terrain: RoomTile[][];
+	groundDeco: RoomTile[][];
+	collision: boolean[][];
+	objects: RoomObjectInstance[];
+	objectCatalog: Record<string, RoomObjectDefinition>;
 };
 
 export type RoomMember = {

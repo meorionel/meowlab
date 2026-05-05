@@ -4,7 +4,8 @@ import { CSSProperties, useMemo, useState } from "react";
 import styles from "./page.module.css";
 
 type Tile = string | null;
-type Layer = "terrain" | "objects";
+type Layer = "terrain" | "groundDeco" | "objects" | "collision";
+type ObjectLayer = "groundDeco" | "sort" | "top";
 type MapCell = {
 	column: number;
 	row: number;
@@ -13,8 +14,26 @@ type Brush = {
 	id: string;
 	label: string;
 	value: Tile;
-	layer: Layer;
+	layer: Exclude<Layer, "collision">;
 	type: "grass" | "water" | "object" | "empty";
+};
+type ObjectInstance = {
+	id: string;
+	type: string;
+	row: number;
+	column: number;
+};
+type ObjectDefinition = {
+	label: string;
+	parts: Array<{
+		tileId: string;
+		layer: ObjectLayer;
+		depthRowOffset?: number;
+	}>;
+	collision?: Array<{
+		rowOffset: number;
+		columnOffset: number;
+	}>;
 };
 
 const DEFAULT_COLUMNS = 8;
@@ -26,6 +45,9 @@ const GRASS_COLUMNS = 11;
 const GRASS_ROWS = 7;
 const OBJECT_COLUMNS = 9;
 const OBJECT_ROWS = 5;
+const BLOCKING_OBJECT_TILE_IDS = new Set(["10", "11", "12", "13", "14", "17", "18"]);
+const TOP_OBJECT_TILE_IDS = new Set(["00", "01", "02", "03", "04", "28", "30", "31", "40", "41", "42", "43"]);
+const GROUND_DECO_OBJECT_TILE_IDS = new Set(["05", "06", "07", "08", "26", "27", "35", "37", "44", "45", "46", "47", "48"]);
 const WATER_BRUSH: Brush = {
 	id: "water",
 	label: "null",
@@ -40,13 +62,23 @@ const EMPTY_OBJECT_BRUSH: Brush = {
 	layer: "objects",
 	type: "empty",
 };
+const EMPTY_DECO_BRUSH: Brush = {
+	id: "deco-null",
+	label: "null",
+	value: null,
+	layer: "groundDeco",
+	type: "empty",
+};
 
 const createEmptyLayer = (rows: number, columns: number): Tile[][] =>
 	Array.from({ length: rows }, () => Array.from({ length: columns }, () => null));
 
-const resizeLayer = (layer: Tile[][], rows: number, columns: number): Tile[][] =>
+const createCollisionLayer = (rows: number, columns: number, blocked = true): boolean[][] =>
+	Array.from({ length: rows }, () => Array.from({ length: columns }, () => blocked));
+
+const resizeLayer = <T,>(layer: T[][], rows: number, columns: number, fallback: T): T[][] =>
 	Array.from({ length: rows }, (_, rowIndex) =>
-		Array.from({ length: columns }, (_, columnIndex) => layer[rowIndex]?.[columnIndex] ?? null),
+		Array.from({ length: columns }, (_, columnIndex) => layer[rowIndex]?.[columnIndex] ?? fallback),
 	);
 
 const clampSize = (value: number) => Math.max(MIN_SIZE, Math.min(MAX_SIZE, Math.trunc(value) || MIN_SIZE));
@@ -65,26 +97,71 @@ const createGrassBrushes = (): Brush[] =>
 		}),
 	).flat();
 
-const createObjectBrushes = (): Brush[] =>
+const createObjectBrushes = (layer: "objects" | "groundDeco"): Brush[] =>
 	Array.from({ length: OBJECT_ROWS }, (_, row) =>
 		Array.from({ length: OBJECT_COLUMNS }, (_, column) => {
 			const id = `${row}${column}`;
 			return {
-				id: `object-${id}`,
+				id: `${layer}-${id}`,
 				label: id,
 				value: id,
-				layer: "objects" as const,
+				layer,
 				type: "object" as const,
 			};
 		}),
 	).flat();
 
-const formatRoomMap = (terrain: Tile[][], objects: Tile[][]) =>
+const getObjectType = (tileId: string) => `object_${tileId}`;
+
+const getObjectLayer = (tileId: string): ObjectLayer => {
+	if (TOP_OBJECT_TILE_IDS.has(tileId)) {
+		return "top";
+	}
+
+	if (GROUND_DECO_OBJECT_TILE_IDS.has(tileId)) {
+		return "groundDeco";
+	}
+
+	return "sort";
+};
+
+const createObjectDefinition = (tileId: string): ObjectDefinition => {
+	const layer = getObjectLayer(tileId);
+	return {
+		label: `Object ${tileId}`,
+		parts: [
+			{
+				tileId,
+				layer,
+				depthRowOffset: layer === "sort" ? 1 : undefined,
+			},
+		],
+		collision: BLOCKING_OBJECT_TILE_IDS.has(tileId) ? [{ rowOffset: 0, columnOffset: 0 }] : undefined,
+	};
+};
+
+const createObjectCatalog = (objects: ObjectInstance[]) =>
+	objects.reduce<Record<string, ObjectDefinition>>((catalog, object) => {
+		const tileId = object.type.replace(/^object_/, "");
+		if (!catalog[object.type]) {
+			catalog[object.type] = createObjectDefinition(tileId);
+		}
+
+		return catalog;
+	}, {});
+
+const formatRoomMap = (terrain: Tile[][], groundDeco: Tile[][], collision: boolean[][], objects: ObjectInstance[]) =>
 	`export const ROOM_MAP_DATA = ${JSON.stringify(
 		{
 			tileSize: ROOM_TILE_SIZE,
+			rows: terrain.length,
+			columns: terrain[0]?.length ?? MIN_SIZE,
+			background: { texture: "water" },
 			terrain,
+			groundDeco,
+			collision,
 			objects,
+			objectCatalog: createObjectCatalog(objects),
 		},
 		null,
 		"\t",
@@ -110,7 +187,7 @@ const extractJsonLikeText = (input: string) => {
 
 const parseImportText = (input: string): unknown => JSON.parse(extractJsonLikeText(input.trim()));
 
-const normalizeLayer = (value: unknown, layerName: string): Tile[][] => {
+const normalizeTileLayer = (value: unknown, layerName: string): Tile[][] => {
 	if (!Array.isArray(value) || value.length === 0) {
 		throw new Error(`${layerName} 必须是二维数组`);
 	}
@@ -135,17 +212,78 @@ const normalizeLayer = (value: unknown, layerName: string): Tile[][] => {
 	});
 };
 
+const normalizeCollisionLayer = (value: unknown, rows: number, columns: number): boolean[][] => {
+	if (!Array.isArray(value)) {
+		throw new Error("collision 必须是二维布尔数组");
+	}
+
+	return Array.from({ length: rows }, (_, rowIndex) => {
+		const row = value[rowIndex];
+		if (!Array.isArray(row)) {
+			throw new Error("collision 必须是二维布尔数组");
+		}
+
+		return Array.from({ length: columns }, (_, columnIndex) => Boolean(row[columnIndex]));
+	});
+};
+
+const normalizeObjects = (value: unknown, rows: number, columns: number): ObjectInstance[] => {
+	if (!Array.isArray(value)) {
+		throw new Error("objects 必须是对象实例数组");
+	}
+
+	return value.flatMap((item, index) => {
+		if (typeof item !== "object" || item === null) {
+			return [];
+		}
+
+		const object = item as Partial<ObjectInstance>;
+		if (typeof object.type !== "string" || !object.type) {
+			return [];
+		}
+
+		const row = Math.trunc(Number(object.row));
+		const column = Math.trunc(Number(object.column));
+		if (row < 0 || row >= rows || column < 0 || column >= columns) {
+			return [];
+		}
+
+		return [
+			{
+				id: typeof object.id === "string" && object.id ? object.id : `object-${row}-${column}-${index}`,
+				type: object.type,
+				row,
+				column,
+			},
+		];
+	});
+};
+
 const normalizeImportedMap = (value: unknown) => {
-	const terrainSource = Array.isArray(value) ? value : typeof value === "object" && value !== null && "terrain" in value ? value.terrain : null;
-	const terrain = normalizeLayer(terrainSource, "terrain");
-	const objectsSource = !Array.isArray(value) && typeof value === "object" && value !== null && "objects" in value ? value.objects : null;
-	const objects = objectsSource ? resizeLayer(normalizeLayer(objectsSource, "objects"), terrain.length, terrain[0]?.length ?? MIN_SIZE) : createEmptyLayer(terrain.length, terrain[0]?.length ?? MIN_SIZE);
+	if (typeof value !== "object" || value === null || !("terrain" in value) || !("collision" in value) || !("objects" in value)) {
+		throw new Error("请导入新的 RoomMap 结构");
+	}
+
+	const imported = value as {
+		terrain?: unknown;
+		groundDeco?: unknown;
+		collision?: unknown;
+		objects?: unknown;
+	};
+	const terrain = normalizeTileLayer(imported.terrain, "terrain");
+	const rows = terrain.length;
+	const columns = terrain[0]?.length ?? MIN_SIZE;
+	const groundDeco = imported.groundDeco ? resizeLayer(normalizeTileLayer(imported.groundDeco, "groundDeco"), rows, columns, null) : createEmptyLayer(rows, columns);
+	const collision = normalizeCollisionLayer(imported.collision, rows, columns);
+	const objects = normalizeObjects(imported.objects, rows, columns);
 
 	return {
 		terrain,
+		groundDeco,
+		collision,
 		objects,
-		rows: terrain.length,
-		columns: terrain[0]?.length ?? MIN_SIZE,
+		rows,
+		columns,
 	};
 };
 
@@ -198,11 +336,14 @@ const getBrushPreviewStyle = (brush: Brush): CSSProperties => {
 
 export default function MapGeneratorPage() {
 	const terrainBrushes = useMemo(() => [WATER_BRUSH, ...createGrassBrushes()], []);
-	const objectBrushes = useMemo(() => [EMPTY_OBJECT_BRUSH, ...createObjectBrushes()], []);
+	const decoBrushes = useMemo(() => [EMPTY_DECO_BRUSH, ...createObjectBrushes("groundDeco")], []);
+	const objectBrushes = useMemo(() => [EMPTY_OBJECT_BRUSH, ...createObjectBrushes("objects")], []);
 	const [columns, setColumns] = useState(DEFAULT_COLUMNS);
 	const [rows, setRows] = useState(DEFAULT_ROWS);
 	const [terrain, setTerrain] = useState(() => createEmptyLayer(DEFAULT_ROWS, DEFAULT_COLUMNS));
-	const [objects, setObjects] = useState(() => createEmptyLayer(DEFAULT_ROWS, DEFAULT_COLUMNS));
+	const [groundDeco, setGroundDeco] = useState(() => createEmptyLayer(DEFAULT_ROWS, DEFAULT_COLUMNS));
+	const [collision, setCollision] = useState(() => createCollisionLayer(DEFAULT_ROWS, DEFAULT_COLUMNS));
+	const [objects, setObjects] = useState<ObjectInstance[]>([]);
 	const [activeLayer, setActiveLayer] = useState<Layer>("terrain");
 	const [selectedBrush, setSelectedBrush] = useState<Brush>(WATER_BRUSH);
 	const [selectedCell, setSelectedCell] = useState<MapCell | null>(null);
@@ -210,8 +351,8 @@ export default function MapGeneratorPage() {
 	const [importText, setImportText] = useState("");
 	const [importStatus, setImportStatus] = useState("导入数据");
 
-	const activeBrushes = activeLayer === "terrain" ? terrainBrushes : objectBrushes;
-	const output = useMemo(() => formatRoomMap(terrain, objects), [objects, terrain]);
+	const activeBrushes = activeLayer === "terrain" ? terrainBrushes : activeLayer === "groundDeco" ? decoBrushes : objectBrushes;
+	const output = useMemo(() => formatRoomMap(terrain, groundDeco, collision, objects), [collision, groundDeco, objects, terrain]);
 
 	const updateSize = (nextRows: number, nextColumns: number) => {
 		const safeRows = clampSize(nextRows);
@@ -219,8 +360,10 @@ export default function MapGeneratorPage() {
 
 		setRows(safeRows);
 		setColumns(safeColumns);
-		setTerrain((current) => resizeLayer(current, safeRows, safeColumns));
-		setObjects((current) => resizeLayer(current, safeRows, safeColumns));
+		setTerrain((current) => resizeLayer(current, safeRows, safeColumns, null));
+		setGroundDeco((current) => resizeLayer(current, safeRows, safeColumns, null));
+		setCollision((current) => resizeLayer(current, safeRows, safeColumns, true));
+		setObjects((current) => current.filter((object) => object.row < safeRows && object.column < safeColumns));
 		setSelectedCell((current) => {
 			if (!current || current.row >= safeRows || current.column >= safeColumns) {
 				return null;
@@ -230,24 +373,75 @@ export default function MapGeneratorPage() {
 		});
 	};
 
+	const updateTileLayer = (setter: (value: (current: Tile[][]) => Tile[][]) => void, row: number, column: number, value: Tile) => {
+		setter((current) =>
+			current.map((currentRow, rowIndex) =>
+				rowIndex === row ? currentRow.map((tile, columnIndex) => (columnIndex === column ? value : tile)) : currentRow,
+			),
+		);
+	};
+
 	const paintCell = (row: number, column: number) => {
 		setSelectedCell({ row, column });
-		const updateCell = (current: Tile[][]) =>
-			current.map((currentRow, rowIndex) =>
-				rowIndex === row ? currentRow.map((value, columnIndex) => (columnIndex === column ? selectedBrush.value : value)) : currentRow,
-			);
 
-		if (activeLayer === "terrain") {
-			setTerrain(updateCell);
+		if (activeLayer === "collision") {
+			setCollision((current) =>
+				current.map((currentRow, rowIndex) =>
+					rowIndex === row ? currentRow.map((isBlocked, columnIndex) => (columnIndex === column ? !isBlocked : isBlocked)) : currentRow,
+				),
+			);
 			return;
 		}
 
-		setObjects(updateCell);
+		if (activeLayer === "terrain") {
+			updateTileLayer(setTerrain, row, column, selectedBrush.value);
+			setCollision((current) =>
+				current.map((currentRow, rowIndex) =>
+					rowIndex === row ? currentRow.map((isBlocked, columnIndex) => (columnIndex === column ? selectedBrush.value === null : isBlocked)) : currentRow,
+				),
+			);
+			return;
+		}
+
+		if (activeLayer === "groundDeco") {
+			updateTileLayer(setGroundDeco, row, column, selectedBrush.value);
+			return;
+		}
+
+		if (!selectedBrush.value) {
+			setObjects((current) => current.filter((object) => object.row !== row || object.column !== column));
+			return;
+		}
+
+		const type = getObjectType(selectedBrush.value);
+		setObjects((current) => [
+			...current.filter((object) => object.row !== row || object.column !== column),
+			{
+				id: `object-${row}-${column}`,
+				type,
+				row,
+				column,
+			},
+		]);
+
+		if (BLOCKING_OBJECT_TILE_IDS.has(selectedBrush.value)) {
+			setCollision((current) =>
+				current.map((currentRow, rowIndex) =>
+					rowIndex === row ? currentRow.map((isBlocked, columnIndex) => (columnIndex === column ? true : isBlocked)) : currentRow,
+				),
+			);
+		}
 	};
 
 	const selectLayer = (layer: Layer) => {
 		setActiveLayer(layer);
-		setSelectedBrush(layer === "terrain" ? WATER_BRUSH : EMPTY_OBJECT_BRUSH);
+		if (layer === "terrain") {
+			setSelectedBrush(WATER_BRUSH);
+		} else if (layer === "groundDeco") {
+			setSelectedBrush(EMPTY_DECO_BRUSH);
+		} else if (layer === "objects") {
+			setSelectedBrush(EMPTY_OBJECT_BRUSH);
+		}
 	};
 
 	const copyTerrain = async () => {
@@ -267,6 +461,8 @@ export default function MapGeneratorPage() {
 			setRows(imported.rows);
 			setColumns(imported.columns);
 			setTerrain(imported.terrain);
+			setGroundDeco(imported.groundDeco);
+			setCollision(imported.collision);
 			setObjects(imported.objects);
 			setSelectedCell(null);
 			setImportStatus("已导入");
@@ -283,7 +479,7 @@ export default function MapGeneratorPage() {
 				<header className={styles.header}>
 					<div>
 						<h1 className={styles.title}>地图生成器</h1>
-						<p className={styles.subtitle}>选择图层和瓦片后点击地图格子，生成可直接使用的 RoomMap。</p>
+						<p className={styles.subtitle}>编辑地形、地面装饰、碰撞和物体实例，输出新的 RoomMap。</p>
 					</div>
 					<div className={styles.controls} aria-label="地图尺寸">
 						<label className={styles.sizeControl}>
@@ -321,8 +517,8 @@ export default function MapGeneratorPage() {
 								</p>
 							</div>
 							<div className={styles.selectedInfo}>
-								<span>{activeLayer === "terrain" ? "地面" : "物件"}</span>
-								<strong>{selectedBrush.label}</strong>
+								<span>{activeLayer === "collision" ? "碰撞" : activeLayer === "groundDeco" ? "装饰" : activeLayer === "objects" ? "物体" : "地形"}</span>
+								<strong>{activeLayer === "collision" ? "toggle" : selectedBrush.label}</strong>
 							</div>
 						</div>
 
@@ -337,20 +533,27 @@ export default function MapGeneratorPage() {
 								{terrain.map((terrainRow, rowIndex) =>
 									terrainRow.map((value, columnIndex) => {
 										const isSelected = selectedCell?.row === rowIndex && selectedCell.column === columnIndex;
-										const objectValue = objects[rowIndex]?.[columnIndex] ?? null;
+										const decoValue = groundDeco[rowIndex]?.[columnIndex] ?? null;
+										const object = objects.find((item) => item.row === rowIndex && item.column === columnIndex);
+										const objectValue = object?.type.replace(/^object_/, "") ?? null;
+										const isBlocked = collision[rowIndex]?.[columnIndex] ?? true;
 
 										return (
 											<button
-												aria-label={`第 ${rowIndex + 1} 行第 ${columnIndex + 1} 列，地面 ${value ?? "null"}，物件 ${objectValue ?? "null"}`}
+												aria-label={`第 ${rowIndex + 1} 行第 ${columnIndex + 1} 列，地形 ${value ?? "null"}，装饰 ${decoValue ?? "null"}，物体 ${objectValue ?? "null"}，${isBlocked ? "不可走" : "可走"}`}
 												className={`${styles.mapCell} ${isSelected ? styles.selectedCell : ""}`}
 												key={`${rowIndex}-${columnIndex}`}
-												style={getTerrainTileStyle(value)}
+												style={{
+													...getTerrainTileStyle(value),
+													boxShadow: isBlocked ? "inset 0 0 0 4px rgba(255, 48, 48, 0.5)" : undefined,
+												}}
 												type="button"
 												onClick={() => paintCell(rowIndex, columnIndex)}
 											>
+												{decoValue ? <span className={styles.objectTile} style={getObjectTileStyle(decoValue)} /> : null}
 												{objectValue ? <span className={styles.objectTile} style={getObjectTileStyle(objectValue)} /> : null}
-												<span className={styles.terrainLabel}>{value ?? "null"}</span>
-												<span className={styles.objectLabel}>{objectValue ?? "null"}</span>
+												<span className={styles.terrainLabel}>{isBlocked ? "block" : "walk"}</span>
+												<span className={styles.objectLabel}>{objectValue ?? decoValue ?? value ?? "null"}</span>
 											</button>
 										);
 									}),
@@ -363,7 +566,7 @@ export default function MapGeneratorPage() {
 						<div className={styles.panelHeader}>
 							<div>
 								<h2>瓦片</h2>
-								<p>{activeLayer === "terrain" ? "Water 写入 null" : "空物件写入 null"}</p>
+								<p>{activeLayer === "collision" ? "点击地图格切换可走/不可走" : selectedBrush.value === null ? "当前画笔写入 null" : `当前画笔 ${selectedBrush.value}`}</p>
 							</div>
 							<button className={styles.copyButton} type="button" onClick={copyTerrain}>
 								{copyStatus}
@@ -372,15 +575,21 @@ export default function MapGeneratorPage() {
 
 						<div className={styles.layerSwitch} aria-label="编辑图层">
 							<button className={activeLayer === "terrain" ? styles.activeLayer : ""} type="button" onClick={() => selectLayer("terrain")}>
-								地面
+								地形
+							</button>
+							<button className={activeLayer === "groundDeco" ? styles.activeLayer : ""} type="button" onClick={() => selectLayer("groundDeco")}>
+								装饰
+							</button>
+							<button className={activeLayer === "collision" ? styles.activeLayer : ""} type="button" onClick={() => selectLayer("collision")}>
+								碰撞
 							</button>
 							<button className={activeLayer === "objects" ? styles.activeLayer : ""} type="button" onClick={() => selectLayer("objects")}>
-								物件
+								物体
 							</button>
 						</div>
 
 						<div className={styles.brushGrid}>
-							{activeBrushes.map((brush) => {
+							{activeLayer === "collision" ? null : activeBrushes.map((brush) => {
 								const isSelected = selectedBrush.id === brush.id;
 
 								return (
@@ -406,7 +615,7 @@ export default function MapGeneratorPage() {
 						<label className={styles.importArea}>
 							<span>导入数据</span>
 							<textarea
-								placeholder='粘贴 RoomMap、terrain 数组或 room-map.ts 中的数组片段'
+								placeholder="粘贴新的 RoomMap 数据"
 								value={importText}
 								onChange={(event) => setImportText(event.target.value)}
 							/>

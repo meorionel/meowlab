@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { RoomMap, RoomMember, RoomState } from "@/shared/api/types";
+import type { RoomMap, RoomMember, RoomObjectInstance, RoomObjectPart, RoomRenderLayer, RoomState } from "@/shared/api/types";
 
 type PixiModule = typeof import("pixi.js");
 type PixiApplication = import("pixi.js").Application;
@@ -18,7 +18,6 @@ type PixiEventTarget = {
 type PixiTicker = {
 	remove: (fn: () => void) => void;
 };
-type RoomObjectSprites = Map<string, PixiSprite>;
 
 type CanvasPosition = {
 	x: number;
@@ -45,6 +44,12 @@ type CatAnimationState = {
 	frameTimer: number;
 };
 
+type CatMovementPlan = {
+	targetKey: string;
+	steps: CanvasPosition[];
+	stepIndex: number;
+};
+
 type RoomAssets = {
 	waterBase: PixiTexture;
 	grassSheet: PixiTexture;
@@ -56,20 +61,50 @@ type RoomAssets = {
 
 type AnimatedCat = {
 	userId: string;
-	cat: PixiContainer;
+	body: PixiContainer;
 	sprite: PixiSprite;
 	label: PixiText;
 	target: CanvasPosition;
 	animation: CatAnimationState;
+	movementPlan: CatMovementPlan | null;
 	isOwnCat: boolean;
+};
+
+type ConditionalObjectSprite = {
+	sprite: PixiSprite;
+	tileId: string;
+	row: number;
+	column: number;
+	baseZIndex: number;
+};
+
+type ConditionalObjectGroup = {
+	cells: string[];
+	sprites: ConditionalObjectSprite[];
+	isOccluded: boolean;
+};
+
+type RoomSceneLayers = {
+	background: PixiContainer;
+	terrain: PixiContainer;
+	groundDeco: PixiContainer;
+	sort: PixiContainer;
+	top: PixiContainer;
+	effects: PixiContainer;
+	debug: PixiContainer;
+};
+
+type RuntimeObjectDefinition = {
+	parts: RoomObjectPart[];
 };
 
 type RoomScene = {
 	roomMap: RoomMap;
 	viewport: RoomViewport;
-	depthLayer: PixiContainer;
-	objectSprites: RoomObjectSprites;
+	layers: RoomSceneLayers;
+	conditionalObjectGroups: ConditionalObjectGroup[];
 	animatedCats: Map<string, AnimatedCat>;
+	occlusionTileSignature: string;
 };
 
 type RoomCanvasProps = {
@@ -78,31 +113,37 @@ type RoomCanvasProps = {
 	onMoveCat: (x: number, y: number) => void;
 };
 
+type RoomCanvasDebugSummary = {
+	hasRoomState: boolean;
+	roomId: string | null;
+	hasMap: boolean;
+	rows: number | null;
+	columns: number | null;
+	objectCount: number;
+	catalogCount: number;
+	groundDecoCount: number;
+	blockedCount: number;
+	memberCount: number;
+	firstObjects: string[];
+};
+
 // 猫移动速度, 单位是"房间世界坐标像素 / 秒". 调大猫会走得更快.
 const CAT_MOVE_SPEED = 170;
 
 // Grass.png 里每个原始瓦片是 16x16; 房间逻辑尺寸和地图内容由后端 roomState.map 返回.
 const GRASS_TILE_SIZE = 16;
 const OBJECT_TILE_SIZE = 16;
-const OBJECT_OCCLUDED_ALPHA = 0.45;
-const BLOCKING_OBJECT_TILE_IDS = new Set(["10", "11", "12", "13", "14", "17", "18"]);
-const OCCLUDING_OBJECT_TILE_IDS = new Set(["00", "10", "01", "02", "11", "12", "03", "04", "13", "14", "40", "41", "42", "43", "28", "38", "30", "31"]);
-const OCCLUDING_OBJECT_PATTERNS = [
-	[["00"], ["10"]],
-	[
-		["01", "02"],
-		["11", "12"],
-	],
-	[
-		["03", "04"],
-		["13", "14"],
-	],
-	[["40", "41"]],
-	[["42", "43"]],
-	[["28"], ["38"]],
-	[["30"]],
-	[["31"]],
-] as const;
+const CONDITIONAL_OCCLUDING_OBJECT_TILE_GROUPS = [
+	["00", "10"],
+	["01", "02", "11", "12"],
+	["03", "04", "13", "14"],
+	["30"],
+	["31"],
+];
+const CONDITIONAL_OCCLUDING_OBJECT_TILE_IDS = new Set(CONDITIONAL_OCCLUDING_OBJECT_TILE_GROUPS.flat());
+const TOP_OBJECT_TILE_IDS = new Set(["28", "40", "41", "42", "43"]);
+const GROUND_DECO_OBJECT_TILE_IDS = new Set(["05", "06", "07", "08", "26", "27", "35", "37", "44", "45", "46", "47", "48"]);
+const CONDITIONAL_OBJECT_ALPHA = 0.45;
 
 // 地图在屏幕上的显示倍率. 想让整个岛屿显示变大/变小, 调这里就行, 不需要同步服务端.
 // 建议用整数保持像素风清晰: 1 更小, 2 当前适中, 3 更大.
@@ -122,6 +163,9 @@ const PIXEL_FONT_FAMILY = "BoutiqueBitmap9x9 1.6 R";
 const IDLE_FRAME_MS = 420;
 const WALK_FRAME_MS = 180;
 const CAT_CURSOR = 'url("/game/ui/cursor/Catpaw.png") 0 0, pointer';
+const DEBUG_ROOM_CANVAS_DEFAULT = false;
+const ROOM_CANVAS_DEBUG_STORAGE_KEY = "meowlab:roomCanvasDebug";
+const PIXI_RESOLUTION_CAP = 1;
 
 // 猫精灵图每一行对应的朝向.
 const CAT_DIRECTION_ROWS: Record<CatDirection, number> = {
@@ -136,17 +180,14 @@ const hashString = (value: string) =>
 		return (total * 31 + char.charCodeAt(0)) >>> 0;
 	}, 7);
 
-const getRoomColumns = (map: RoomMap) => map.terrain[0]?.length ?? 0;
-const getRoomWorldWidth = (map: RoomMap) => getRoomColumns(map) * map.tileSize;
-const getRoomWorldHeight = (map: RoomMap) => map.terrain.length * map.tileSize;
+const getRoomColumns = (map: RoomMap) => map.columns;
+const getRoomWorldWidth = (map: RoomMap) => map.columns * map.tileSize;
+const getRoomWorldHeight = (map: RoomMap) => map.rows * map.tileSize;
 const getTerrainTileId = (map: RoomMap, row: number, column: number) => map.terrain[row]?.[column] ?? null;
-const getObjectTileId = (map: RoomMap, row: number, column: number) => map.objects?.[row]?.[column] ?? null;
-const isWalkableTile = (map: RoomMap, row: number, column: number) => {
-	const objectTileId = getObjectTileId(map, row, column);
-	return Boolean(getTerrainTileId(map, row, column)) && !BLOCKING_OBJECT_TILE_IDS.has(objectTileId ?? "");
-};
+const getGroundDecoTileId = (map: RoomMap, row: number, column: number) => map.groundDeco[row]?.[column] ?? null;
+const isWalkableTile = (map: RoomMap, row: number, column: number) => map.collision[row]?.[column] === false;
 const getWalkableTiles = (map: RoomMap) =>
-	map.terrain.flatMap((row, rowIndex) => row.flatMap((_value, columnIndex) => (isWalkableTile(map, rowIndex, columnIndex) ? [{ row: rowIndex, column: columnIndex }] : [])));
+	map.collision.flatMap((row, rowIndex) => row.flatMap((isBlocked, columnIndex) => (!isBlocked ? [{ row: rowIndex, column: columnIndex }] : [])));
 
 const isWalkableWorldPosition = (position: CanvasPosition, map: RoomMap) => {
 	if (!Number.isFinite(position.x) || !Number.isFinite(position.y)) {
@@ -187,6 +228,29 @@ const screenToWorld = (position: CanvasPosition, viewport: RoomViewport): Canvas
 });
 
 const getTileKey = (row: number, column: number) => `${row}:${column}`;
+
+const getPositionKey = (position: CanvasPosition) => `${position.x}:${position.y}`;
+
+const getInitialDebugVisibility = () => {
+	if (typeof window === "undefined") {
+		return DEBUG_ROOM_CANVAS_DEFAULT;
+	}
+
+	try {
+		const storedValue = window.localStorage.getItem(ROOM_CANVAS_DEBUG_STORAGE_KEY);
+		return storedValue === "1" || storedValue === "true";
+	} catch {
+		return DEBUG_ROOM_CANVAS_DEFAULT;
+	}
+};
+
+const persistDebugVisibility = (isVisible: boolean) => {
+	try {
+		window.localStorage.setItem(ROOM_CANVAS_DEBUG_STORAGE_KEY, isVisible ? "1" : "0");
+	} catch {}
+};
+
+const getPixiResolution = () => Math.min(window.devicePixelRatio || 1, PIXI_RESOLUTION_CAP);
 
 const getWorldTile = (position: CanvasPosition, map: RoomMap) => ({
 	row: Math.floor(position.y / map.tileSize),
@@ -265,75 +329,6 @@ const getMovementPath = (map: RoomMap, start: CanvasPosition, target: CanvasPosi
 	tiles.reverse();
 
 	return tiles.slice(1).map((tile, index, pathTiles) => (index === pathTiles.length - 1 ? target : getTileCenterPosition(map, tile)));
-};
-
-const getObjectPatternCells = (map: RoomMap, row: number, column: number) => {
-	const tileId = getObjectTileId(map, row, column);
-	if (!tileId) {
-		return [];
-	}
-
-	for (const pattern of OCCLUDING_OBJECT_PATTERNS) {
-		for (let patternRow = 0; patternRow < pattern.length; patternRow += 1) {
-			const patternColumns = pattern[patternRow] ?? [];
-			for (let patternColumn = 0; patternColumn < patternColumns.length; patternColumn += 1) {
-				if (patternColumns[patternColumn] !== tileId) {
-					continue;
-				}
-
-				const topRow = row - patternRow;
-				const leftColumn = column - patternColumn;
-				const cells: Array<{ row: number; column: number }> = [];
-				let matches = true;
-
-				for (let localRow = 0; localRow < pattern.length; localRow += 1) {
-					const localColumns = pattern[localRow] ?? [];
-					for (let localColumn = 0; localColumn < localColumns.length; localColumn += 1) {
-						const cellRow = topRow + localRow;
-						const cellColumn = leftColumn + localColumn;
-						if (getObjectTileId(map, cellRow, cellColumn) !== localColumns[localColumn]) {
-							matches = false;
-							break;
-						}
-						cells.push({ row: cellRow, column: cellColumn });
-					}
-
-					if (!matches) {
-						break;
-					}
-				}
-
-				if (matches) {
-					return cells;
-				}
-			}
-		}
-	}
-
-	return [{ row, column }];
-};
-
-const getOccludingObjectCells = (map: RoomMap, row: number, column: number) => {
-	const tileId = getObjectTileId(map, row, column);
-	if (!tileId || !OCCLUDING_OBJECT_TILE_IDS.has(tileId)) {
-		return [];
-	}
-
-	return getObjectPatternCells(map, row, column);
-};
-
-const updateObjectOcclusion = (objectSprites: RoomObjectSprites, map: RoomMap, positions: CanvasPosition[]) => {
-	const occludedKeys = new Set<string>();
-	positions.forEach((position) => {
-		const { row, column } = getWorldTile(position, map);
-		getOccludingObjectCells(map, row, column).forEach((cell) => {
-			occludedKeys.add(getTileKey(cell.row, cell.column));
-		});
-	});
-
-	objectSprites.forEach((sprite, key) => {
-		sprite.alpha = occludedKeys.has(key) ? OBJECT_OCCLUDED_ALPHA : 1;
-	});
 };
 
 const getFallbackMemberPosition = (member: RoomMember, index: number, map: RoomMap): CanvasPosition => {
@@ -483,15 +478,223 @@ const loadPixelFont = async () => {
 	await document.fonts.ready;
 };
 
-const drawScene = (
+const createLayer = (Pixi: PixiModule, zIndex: number, sortableChildren = false) => {
+	const layer = new Pixi.Container();
+	layer.zIndex = zIndex;
+	layer.sortableChildren = sortableChildren;
+	return layer;
+};
+
+const createSceneLayers = (Pixi: PixiModule, app: PixiApplication): RoomSceneLayers => {
+	const layers = {
+		background: createLayer(Pixi, 0),
+		terrain: createLayer(Pixi, 100),
+		groundDeco: createLayer(Pixi, 200),
+		sort: createLayer(Pixi, 300, true),
+		top: createLayer(Pixi, 400, true),
+		effects: createLayer(Pixi, 500, true),
+		debug: createLayer(Pixi, 900, true),
+	};
+
+	app.stage.addChild(layers.background, layers.terrain, layers.groundDeco, layers.sort, layers.top, layers.effects, layers.debug);
+	return layers;
+};
+
+const drawTileSprite = (Pixi: PixiModule, layer: PixiContainer, texture: PixiTexture, row: number, column: number, tileSize: number, sourceTileSize: number, viewport: RoomViewport) => {
+	const textureScale = (tileSize / sourceTileSize) * viewport.scale;
+	const tile = new Pixi.Sprite(texture);
+	tile.position.set(viewport.x + column * viewport.tileSize, viewport.y + row * viewport.tileSize);
+	tile.scale.set(textureScale);
+	layer.addChild(tile);
+	return tile;
+};
+
+const drawTerrainLayer = (Pixi: PixiModule, layer: PixiContainer, assets: RoomAssets, map: RoomMap, viewport: RoomViewport) => {
+	for (let row = 0; row < map.rows; row += 1) {
+		for (let column = 0; column < getRoomColumns(map); column += 1) {
+			const tileId = getTerrainTileId(map, row, column);
+			if (!tileId) {
+				continue;
+			}
+
+			drawTileSprite(Pixi, layer, getGrassTexture(Pixi, assets, tileId), row, column, map.tileSize, GRASS_TILE_SIZE, viewport);
+		}
+	}
+};
+
+const drawGroundDecoLayer = (Pixi: PixiModule, layer: PixiContainer, assets: RoomAssets, map: RoomMap, viewport: RoomViewport) => {
+	for (let row = 0; row < map.rows; row += 1) {
+		for (let column = 0; column < getRoomColumns(map); column += 1) {
+			const tileId = getGroundDecoTileId(map, row, column);
+			if (!tileId) {
+				continue;
+			}
+
+			drawTileSprite(Pixi, layer, getObjectTexture(Pixi, assets, tileId), row, column, map.tileSize, OBJECT_TILE_SIZE, viewport);
+		}
+	}
+};
+
+const getObjectPartDepth = (object: RoomObjectInstance, part: RoomObjectPart, viewport: RoomViewport) => {
+	const row = object.row + (part.rowOffset ?? 0) + (part.depthRowOffset ?? 1);
+	return viewport.y + row * viewport.tileSize;
+};
+
+const getObjectLayer = (layers: RoomSceneLayers, layerName: RoomRenderLayer) => {
+	if (layerName === "groundDeco") {
+		return layers.groundDeco;
+	}
+
+	if (layerName === "top") {
+		return layers.top;
+	}
+
+	return layers.sort;
+};
+
+const getObjectLayerName = (tileId: string): RoomRenderLayer => {
+	if (CONDITIONAL_OCCLUDING_OBJECT_TILE_IDS.has(tileId)) {
+		return "sort";
+	}
+
+	if (TOP_OBJECT_TILE_IDS.has(tileId)) {
+		return "top";
+	}
+
+	if (GROUND_DECO_OBJECT_TILE_IDS.has(tileId)) {
+		return "groundDeco";
+	}
+
+	return "sort";
+};
+
+const getObjectTileIdFromType = (objectType: string) => objectType.replace(/^object_/, "");
+
+const createFallbackObjectDefinition = (object: RoomObjectInstance): RuntimeObjectDefinition | null => {
+	const tileId = getObjectTileIdFromType(object.type);
+	if (!tileId) {
+		return null;
+	}
+
+	const layer = getObjectLayerName(tileId);
+	return {
+		parts: [
+			{
+				tileId,
+				layer,
+				depthRowOffset: layer === "sort" ? 1 : undefined,
+			},
+		],
+	};
+};
+
+const drawObjectPart = (
 	Pixi: PixiModule,
-	app: import("pixi.js").Application,
+	layers: RoomSceneLayers,
 	assets: RoomAssets,
-	width: number,
-	height: number,
 	map: RoomMap,
 	viewport: RoomViewport,
+	object: RoomObjectInstance,
+	part: RoomObjectPart,
+	conditionalObjectSprites: ConditionalObjectSprite[],
 ) => {
+	const isConditionalOccluder = CONDITIONAL_OCCLUDING_OBJECT_TILE_IDS.has(part.tileId);
+	const layerName = isConditionalOccluder ? "sort" : part.layer;
+	const layer = getObjectLayer(layers, layerName);
+	const row = object.row + (part.rowOffset ?? 0);
+	const column = object.column + (part.columnOffset ?? 0);
+	const sprite = drawTileSprite(
+		Pixi,
+		layer,
+		getObjectTexture(Pixi, assets, part.tileId),
+		row,
+		column,
+		map.tileSize,
+		OBJECT_TILE_SIZE,
+		viewport,
+	);
+	sprite.zIndex = isConditionalOccluder ? viewport.y + row * viewport.tileSize - 1 : getObjectPartDepth(object, part, viewport);
+	sprite.label = `${object.id}:${part.tileId}:${layerName}:${row},${column}`;
+
+	if (isConditionalOccluder) {
+		conditionalObjectSprites.push({
+			sprite,
+			tileId: part.tileId,
+			row,
+			column,
+			baseZIndex: sprite.zIndex,
+		});
+	}
+};
+
+const getConditionalObjectGroupIndex = (tileId: string) => CONDITIONAL_OCCLUDING_OBJECT_TILE_GROUPS.findIndex((group) => group.includes(tileId));
+
+const areAdjacentTiles = (first: ConditionalObjectSprite, second: ConditionalObjectSprite) => Math.abs(first.row - second.row) + Math.abs(first.column - second.column) === 1;
+
+const buildConditionalObjectGroups = (sprites: ConditionalObjectSprite[]): ConditionalObjectGroup[] => {
+	const groups: ConditionalObjectGroup[] = [];
+	const visited = new Set<number>();
+
+	for (let index = 0; index < sprites.length; index += 1) {
+		if (visited.has(index)) {
+			continue;
+		}
+
+		const groupIndex = getConditionalObjectGroupIndex(sprites[index]?.tileId ?? "");
+		const queue = [index];
+		const component: ConditionalObjectSprite[] = [];
+		visited.add(index);
+
+		while (queue.length > 0) {
+			const currentIndex = queue.shift();
+			const current = typeof currentIndex === "number" ? sprites[currentIndex] : undefined;
+			if (!current) {
+				continue;
+			}
+
+			component.push(current);
+
+			for (let nextIndex = 0; nextIndex < sprites.length; nextIndex += 1) {
+				const next = sprites[nextIndex];
+				if (!next || visited.has(nextIndex) || getConditionalObjectGroupIndex(next.tileId) !== groupIndex || !areAdjacentTiles(current, next)) {
+					continue;
+				}
+
+				visited.add(nextIndex);
+				queue.push(nextIndex);
+			}
+		}
+
+		groups.push({
+			cells: component.map(({ row, column }) => getTileKey(row, column)),
+			sprites: component,
+			isOccluded: false,
+		});
+	}
+
+	return groups;
+};
+
+const drawObjects = (Pixi: PixiModule, layers: RoomSceneLayers, assets: RoomAssets, map: RoomMap, viewport: RoomViewport) => {
+	const conditionalObjectSprites: ConditionalObjectSprite[] = [];
+
+	for (const object of map.objects) {
+		const catalogDefinition = map.objectCatalog[object.type];
+		const definition = catalogDefinition ?? createFallbackObjectDefinition(object);
+		if (!definition) {
+			continue;
+		}
+
+		for (const part of definition.parts) {
+			drawObjectPart(Pixi, layers, assets, map, viewport, object, part, conditionalObjectSprites);
+		}
+	}
+
+	return buildConditionalObjectGroups(conditionalObjectSprites);
+};
+
+const drawScene = (Pixi: PixiModule, app: PixiApplication, assets: RoomAssets, width: number, height: number, map: RoomMap, viewport: RoomViewport) => {
+	const layers = createSceneLayers(Pixi, app);
 	const textureScale = (map.tileSize / GRASS_TILE_SIZE) * viewport.scale;
 	const water = new Pixi.TilingSprite({
 		texture: assets.waterBase,
@@ -499,61 +702,20 @@ const drawScene = (
 		height,
 	});
 	water.tileScale.set(textureScale);
-	app.stage.addChild(water);
+	layers.background.addChild(water);
 
-	const island = new Pixi.Container();
-	island.zIndex = 1;
-	for (let row = 0; row < map.terrain.length; row += 1) {
-		for (let column = 0; column < getRoomColumns(map); column += 1) {
-			const x = viewport.x + column * viewport.tileSize;
-			const y = viewport.y + row * viewport.tileSize;
-			const tileId = getTerrainTileId(map, row, column);
-			const texture = tileId ? getGrassTexture(Pixi, assets, tileId) : null;
+	drawTerrainLayer(Pixi, layers.terrain, assets, map, viewport);
+	drawGroundDecoLayer(Pixi, layers.groundDeco, assets, map, viewport);
+	const conditionalObjectGroups = drawObjects(Pixi, layers, assets, map, viewport);
 
-			if (!texture) {
-				continue;
-			}
-
-			const tile = new Pixi.Sprite(texture);
-			tile.position.set(x, y);
-			tile.scale.set(textureScale);
-			island.addChild(tile);
-		}
-	}
-	app.stage.addChild(island);
-};
-
-const getObjectDepth = (map: RoomMap, row: number, column: number, viewport: RoomViewport) => {
-	const cells = getObjectPatternCells(map, row, column);
-	const bottomRow = cells.reduce((maxRow, cell) => Math.max(maxRow, cell.row), row);
-	return viewport.y + (bottomRow + 1) * viewport.tileSize;
-};
-
-const drawObjectLayer = (Pixi: PixiModule, depthLayer: PixiContainer, assets: RoomAssets, map: RoomMap, viewport: RoomViewport) => {
-	const textureScale = (map.tileSize / OBJECT_TILE_SIZE) * viewport.scale;
-	const objectSprites: RoomObjectSprites = new Map();
-
-	for (let row = 0; row < map.terrain.length; row += 1) {
-		for (let column = 0; column < getRoomColumns(map); column += 1) {
-			const tileId = getObjectTileId(map, row, column);
-			if (!tileId) {
-				continue;
-			}
-
-			const tile = new Pixi.Sprite(getObjectTexture(Pixi, assets, tileId));
-			tile.position.set(viewport.x + column * viewport.tileSize, viewport.y + row * viewport.tileSize);
-			tile.scale.set(textureScale);
-			tile.zIndex = getObjectDepth(map, row, column, viewport);
-			depthLayer.addChild(tile);
-			objectSprites.set(getTileKey(row, column), tile);
-		}
-	}
-
-	return objectSprites;
+	return {
+		layers,
+		conditionalObjectGroups,
+	};
 };
 
 const drawCat = (Pixi: PixiModule, member: RoomMember, texture: PixiTexture, isOwnCat: boolean, viewportScale: number) => {
-	const cat = new Pixi.Container();
+	const body = new Pixi.Container();
 
 	const shadow = new Pixi.Graphics();
 	shadow
@@ -578,10 +740,9 @@ const drawCat = (Pixi: PixiModule, member: RoomMember, texture: PixiTexture, isO
 		},
 	});
 	label.anchor.set(0.5);
-	label.y = CAT_LABEL_Y * viewportScale;
 
-	cat.addChild(shadow, sprite, label);
-	return { cat, sprite, label };
+	body.addChild(shadow, sprite);
+	return { body, sprite, label };
 };
 
 const safeDestroyDisplayObject = (child: PixiDisplayObject, options?: { children?: boolean }) => {
@@ -624,9 +785,6 @@ const destroyPixiChildren = (children: PixiDisplayObject[]) => {
 	});
 };
 
-const getSceneDisplayedCatPositions = (scene: RoomScene, displayedPositions: Map<string, CanvasPosition>) =>
-	Array.from(scene.animatedCats.values()).map(({ userId, target }) => displayedPositions.get(userId) ?? target);
-
 const getInitialCatAnimation = (): CatAnimationState => ({
 	direction: "south",
 	action: "idle",
@@ -634,24 +792,83 @@ const getInitialCatAnimation = (): CatAnimationState => ({
 	frameTimer: 0,
 });
 
-const positionCat = (cat: PixiContainer, position: CanvasPosition, viewport: RoomViewport) => {
+const positionCat = (animatedCat: Pick<AnimatedCat, "body" | "label">, position: CanvasPosition, viewport: RoomViewport) => {
 	const screenPosition = worldToScreen(position, viewport);
-	cat.position.set(screenPosition.x, screenPosition.y);
-	cat.zIndex = screenPosition.y;
+	animatedCat.body.position.set(screenPosition.x, screenPosition.y);
+	animatedCat.body.zIndex = screenPosition.y;
+	animatedCat.label.position.set(screenPosition.x, screenPosition.y + CAT_LABEL_Y * viewport.scale);
+	animatedCat.label.zIndex = screenPosition.y;
+};
+
+const getDisplayedCatTileSignature = (scene: RoomScene, displayedPositions: Map<string, CanvasPosition>) => {
+	const occupiedTiles: string[] = [];
+	scene.animatedCats.forEach(({ userId, target }) => {
+		const position = displayedPositions.get(userId) ?? target;
+		const tile = getWorldTile(position, scene.roomMap);
+		occupiedTiles.push(getTileKey(tile.row, tile.column));
+	});
+
+	occupiedTiles.sort();
+	return occupiedTiles.join("|");
+};
+
+const updateConditionalObjectOcclusion = (scene: RoomScene, displayedPositions: Map<string, CanvasPosition>) => {
+	const tileSignature = getDisplayedCatTileSignature(scene, displayedPositions);
+	if (scene.occlusionTileSignature === tileSignature) {
+		return;
+	}
+	scene.occlusionTileSignature = tileSignature;
+
+	const occupiedTiles = new Set(tileSignature ? tileSignature.split("|") : []);
+	scene.conditionalObjectGroups.forEach((group) => {
+		const isCatInside = group.cells.some((cell) => occupiedTiles.has(cell));
+		if (group.isOccluded === isCatInside) {
+			return;
+		}
+		group.isOccluded = isCatInside;
+		group.sprites.forEach(({ sprite, baseZIndex }) => {
+			sprite.alpha = isCatInside ? CONDITIONAL_OBJECT_ALPHA : 1;
+			sprite.zIndex = isCatInside ? baseZIndex + scene.viewport.tileSize + 2 : baseZIndex;
+		});
+	});
+};
+
+const getCatMovementPlan = (
+	map: RoomMap,
+	displayedPosition: CanvasPosition,
+	target: CanvasPosition,
+	currentPlan: CatMovementPlan | null,
+): CatMovementPlan => {
+	const targetKey = getPositionKey(target);
+	if (currentPlan?.targetKey === targetKey) {
+		return currentPlan;
+	}
+
+	return {
+		targetKey,
+		steps: getMovementPath(map, displayedPosition, target),
+		stepIndex: 0,
+	};
 };
 
 const destroyAnimatedCat = (scene: RoomScene, animatedCat: AnimatedCat) => {
-	if (animatedCat.cat.destroyed) {
-		return;
+	if (!animatedCat.body.destroyed) {
+		try {
+			if (scene.layers.sort && animatedCat.body.parent === scene.layers.sort) {
+				scene.layers.sort.removeChild(animatedCat.body);
+			}
+		} catch {}
+		safeDestroyDisplayObject(animatedCat.body, { children: true });
 	}
 
-	try {
-		if (animatedCat.cat.parent === scene.depthLayer) {
-			scene.depthLayer.removeChild(animatedCat.cat);
-		}
-	} catch {}
-
-	safeDestroyDisplayObject(animatedCat.cat, { children: true });
+	if (!animatedCat.label.destroyed) {
+		try {
+			if (scene.layers.effects && animatedCat.label.parent === scene.layers.effects) {
+				scene.layers.effects.removeChild(animatedCat.label);
+			}
+		} catch {}
+		safeDestroyDisplayObject(animatedCat.label);
+	}
 };
 
 const syncSceneMembers = (
@@ -688,7 +905,7 @@ const syncSceneMembers = (
 		catAnimationStates.set(member.userId, animation);
 
 		if (!animatedCat) {
-			const { cat, sprite, label } = drawCat(
+			const { body, sprite, label } = drawCat(
 				Pixi,
 				member,
 				assets.catFrames[animation.direction][animation.action][animation.frameIndex],
@@ -696,27 +913,32 @@ const syncSceneMembers = (
 				scene.viewport.scale,
 			);
 			const displayedPosition = displayedPositions.get(member.userId) ?? target;
-			positionCat(cat, displayedPosition, scene.viewport);
 
 			if (isOwnCat) {
-				cat.eventMode = "static";
-				cat.cursor = CAT_CURSOR;
+				body.eventMode = "static";
+				body.cursor = CAT_CURSOR;
 			}
 
 			animatedCat = {
 				userId: member.userId,
-				cat,
+				body,
 				sprite,
 				label,
 				target,
 				animation,
+				movementPlan: null,
 				isOwnCat,
 			};
+			positionCat(animatedCat, displayedPosition, scene.viewport);
 			scene.animatedCats.set(member.userId, animatedCat);
-			scene.depthLayer.addChild(cat);
+			scene.layers.sort?.addChild(body);
+			scene.layers.effects?.addChild(label);
 			return;
 		}
 
+		if (getPositionKey(animatedCat.target) !== getPositionKey(target)) {
+			animatedCat.movementPlan = null;
+		}
 		animatedCat.target = target;
 		animatedCat.animation = animation;
 		const nextLabel = member.cat.name || member.uid;
@@ -725,18 +947,22 @@ const syncSceneMembers = (
 		}
 	});
 
-	updateObjectOcclusion(scene.objectSprites, scene.roomMap, getSceneDisplayedCatPositions(scene, displayedPositions));
+	updateConditionalObjectOcclusion(scene, displayedPositions);
 };
 
 const animateSceneCats = (scene: RoomScene, assets: RoomAssets, displayedPositions: Map<string, CanvasPosition>, deltaMS: number) => {
 	const maxDistance = (CAT_MOVE_SPEED * deltaMS) / 1000;
-	scene.animatedCats.forEach(({ userId, cat, sprite, target, animation }) => {
+	scene.animatedCats.forEach((animatedCat) => {
+		const { userId, sprite, target, animation } = animatedCat;
 		const displayedPosition = displayedPositions.get(userId) ?? target;
-		const movementPath = getMovementPath(scene.roomMap, displayedPosition, target);
-		const movementTarget = movementPath[0] ?? displayedPosition;
+		const movementPlan = getCatMovementPlan(scene.roomMap, displayedPosition, target, animatedCat.movementPlan);
+		animatedCat.movementPlan = movementPlan;
+
+		const movementTarget = movementPlan.steps[movementPlan.stepIndex] ?? displayedPosition;
 		const dx = movementTarget.x - displayedPosition.x;
 		const dy = movementTarget.y - displayedPosition.y;
-		const isMoving = movementPath.length > 0 && (Math.abs(dx) >= 0.6 || Math.abs(dy) >= 0.6);
+		const hasMovementStep = movementPlan.stepIndex < movementPlan.steps.length;
+		const isMoving = hasMovementStep && (Math.abs(dx) >= 0.6 || Math.abs(dy) >= 0.6);
 		const nextAction: CatAction = isMoving ? "walk" : "idle";
 		const nextDirection = isMoving ? getDirectionFromDelta(dx, dy, animation.direction) : animation.direction;
 
@@ -755,11 +981,81 @@ const animateSceneCats = (scene: RoomScene, assets: RoomAssets, displayedPositio
 		}
 		sprite.texture = assets.catFrames[animation.direction][animation.action][animation.frameIndex];
 
-		const nextPosition = isMoving ? moveToward(displayedPosition, movementTarget, maxDistance) : displayedPosition;
-		positionCat(cat, nextPosition, scene.viewport);
+		const nextPosition = hasMovementStep ? moveToward(displayedPosition, movementTarget, maxDistance) : displayedPosition;
+		if (hasMovementStep && nextPosition.x === movementTarget.x && nextPosition.y === movementTarget.y) {
+			movementPlan.stepIndex += 1;
+		}
+		positionCat(animatedCat, nextPosition, scene.viewport);
 		displayedPositions.set(userId, nextPosition);
 	});
-	updateObjectOcclusion(scene.objectSprites, scene.roomMap, getSceneDisplayedCatPositions(scene, displayedPositions));
+	updateConditionalObjectOcclusion(scene, displayedPositions);
+};
+
+const createRoomDebugSummary = (roomState: RoomState | null, members: RoomMember[]): RoomCanvasDebugSummary => {
+	const map = roomState?.map ?? null;
+
+	return {
+		hasRoomState: Boolean(roomState),
+		roomId: roomState?.roomId ?? null,
+		hasMap: Boolean(map),
+		rows: map?.rows ?? null,
+		columns: map?.columns ?? null,
+		objectCount: map?.objects?.length ?? 0,
+		catalogCount: map ? Object.keys(map.objectCatalog ?? {}).length : 0,
+		groundDecoCount: map?.groundDeco?.flat().filter(Boolean).length ?? 0,
+		blockedCount: map?.collision?.flat().filter(Boolean).length ?? 0,
+		memberCount: members.length,
+		firstObjects: map?.objects?.slice(0, 6).map((object) => `${object.id}:${object.type}@${object.row},${object.column}`) ?? [],
+	};
+};
+
+const RoomCanvasDebugPanel = ({
+	summary,
+	isReady,
+	isVisible,
+	size,
+}: {
+	summary: RoomCanvasDebugSummary;
+	isReady: boolean;
+	isVisible: boolean;
+	size: { width: number; height: number };
+}) => {
+	if (!isVisible) {
+		return null;
+	}
+
+	const rows = [
+		["ready", String(isReady)],
+		["room", summary.roomId ?? "null"],
+		["map", summary.hasMap ? `${summary.rows ?? "?"} x ${summary.columns ?? "?"}` : "missing"],
+		["members", String(summary.memberCount)],
+		["objects", String(summary.objectCount)],
+		["catalog", String(summary.catalogCount)],
+		["groundDeco", String(summary.groundDecoCount)],
+		["blocked", String(summary.blockedCount)],
+		["canvas", `${size.width} x ${size.height}`],
+	];
+
+	return (
+		<div className="pointer-events-none absolute left-3 top-3 z-[9999] w-[min(560px,calc(100%-24px))] overflow-hidden border-2 border-[#23411f] bg-[#f7ffe8]/95 font-mono text-[11px] leading-4 text-[#12311f] shadow-[0_3px_0_#23411f]">
+			<div className="flex items-center justify-between gap-3 border-b-2 border-[#23411f] bg-[#ffd166] px-3 py-1.5">
+				<strong className="text-xs">RoomCanvas Debug</strong>
+				<span>F2 hide</span>
+			</div>
+			<div className="grid grid-cols-3 gap-px bg-[#23411f]/25 p-px">
+				{rows.map(([label, value]) => (
+					<div className="min-w-0 bg-[#f7ffe8] px-2 py-1" key={label}>
+						<div className="uppercase text-[#45683a]">{label}</div>
+						<div className="truncate font-bold">{value}</div>
+					</div>
+				))}
+			</div>
+			<div className="border-t-2 border-[#23411f] px-3 py-2">
+				<div className="mb-1 uppercase text-[#45683a]">first objects</div>
+				<div className="max-h-16 overflow-hidden break-words font-bold">{summary.firstObjects.join(" | ") || "none"}</div>
+			</div>
+		</div>
+	);
 };
 
 export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasProps) => {
@@ -774,15 +1070,53 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 	const displayedPositionsRef = useRef(new Map<string, CanvasPosition>());
 	const catAnimationStateRef = useRef(new Map<string, CatAnimationState>());
 	const [isReady, setIsReady] = useState(false);
+	const [isDebugVisible, setIsDebugVisible] = useState(getInitialDebugVisibility);
 	const [size, setSize] = useState({ width: 1200, height: 720 });
+	const isDebugVisibleRef = useRef(isDebugVisible);
 
 	const members = useMemo(() => roomState?.members ?? [], [roomState?.members]);
 	const roomMap = roomState?.map ?? null;
-	const roomMapKey = roomMap ? JSON.stringify(roomMap) : "";
+	const roomMapKey = useMemo(() => (roomMap ? JSON.stringify(roomMap) : ""), [roomMap]);
+	const debugSummary = useMemo(() => createRoomDebugSummary(roomState, members), [members, roomState]);
+
+	useEffect(() => {
+		isDebugVisibleRef.current = isDebugVisible;
+	}, [isDebugVisible]);
 
 	useEffect(() => {
 		roomMapRef.current = roomMap;
 	}, [roomMap]);
+
+	useEffect(() => {
+		if (!isDebugVisible) {
+			return;
+		}
+
+		console.info("[RoomCanvas] props/map summary", debugSummary);
+		(window as typeof window & { __MEOWLAB_ROOM_DEBUG__?: RoomCanvasDebugSummary }).__MEOWLAB_ROOM_DEBUG__ = debugSummary;
+	}, [debugSummary, isDebugVisible]);
+
+	useEffect(() => {
+		const handleKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== "F2") {
+				return;
+			}
+
+			event.preventDefault();
+			setIsDebugVisible((current) => {
+				const next = !current;
+				isDebugVisibleRef.current = next;
+				persistDebugVisibility(next);
+				if (next) {
+					console.info("[RoomCanvas] debug enabled");
+				}
+				return next;
+			});
+		};
+
+		window.addEventListener("keydown", handleKeyDown);
+		return () => window.removeEventListener("keydown", handleKeyDown);
+	}, []);
 
 	useEffect(() => {
 		membersRef.current = members;
@@ -814,8 +1148,20 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 		let disposed = false;
 
 		const setup = async () => {
+			if (isDebugVisibleRef.current) {
+				console.info("[RoomCanvas] pixi setup start", {
+					hasContainer: Boolean(containerRef.current),
+				});
+			}
+
 			const Pixi = await import("pixi.js");
 			if (disposed || !containerRef.current) {
+				if (isDebugVisibleRef.current) {
+					console.info("[RoomCanvas] pixi setup aborted", {
+						disposed,
+						hasContainer: Boolean(containerRef.current),
+					});
+				}
 				return;
 			}
 
@@ -827,7 +1173,7 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 				antialias: false,
 				autoDensity: true,
 				backgroundAlpha: 0,
-				resolution: window.devicePixelRatio || 1,
+				resolution: getPixiResolution(),
 				width,
 				height,
 			});
@@ -850,6 +1196,12 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 			app.canvas.className = "h-full w-full";
 			containerRef.current.appendChild(app.canvas);
 			appRef.current = app;
+			if (isDebugVisibleRef.current) {
+				console.info("[RoomCanvas] pixi setup ready", {
+					width,
+					height,
+				});
+			}
 			setIsReady(true);
 		};
 
@@ -872,6 +1224,14 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 		const assets = assetsRef.current;
 		const sceneMap = roomMapRef.current;
 		if (!app || !Pixi || !assets || !isReady) {
+			if (isDebugVisibleRef.current) {
+				console.info("[RoomCanvas] scene draw skipped", {
+					hasApp: Boolean(app),
+					hasPixi: Boolean(Pixi),
+					hasAssets: Boolean(assets),
+					isReady,
+				});
+			}
 			return;
 		}
 
@@ -882,6 +1242,12 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 		catAnimationStateRef.current.clear();
 
 		if (!sceneMap || !roomMapKey) {
+			if (isDebugVisibleRef.current) {
+				console.info("[RoomCanvas] scene draw skipped: no map", {
+					hasSceneMap: Boolean(sceneMap),
+					roomMapKeyLength: roomMapKey.length,
+				});
+			}
 			return;
 		}
 
@@ -889,19 +1255,26 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 		app.stage.hitArea = app.screen;
 
 		const viewport = getRoomViewport(size.width, size.height, sceneMap);
-		drawScene(Pixi, app, assets, size.width, size.height, sceneMap, viewport);
-
-		const depthLayer = new Pixi.Container();
-		depthLayer.sortableChildren = true;
-		depthLayer.zIndex = 1000;
-		app.stage.addChild(depthLayer);
-		const objectSprites = drawObjectLayer(Pixi, depthLayer, assets, sceneMap, viewport);
+		if (isDebugVisibleRef.current) {
+			console.info("[RoomCanvas] drawing scene", {
+				size: {
+					width: size.width,
+					height: size.height,
+				},
+				viewport,
+				objects: sceneMap.objects?.length ?? 0,
+				catalog: Object.keys(sceneMap.objectCatalog ?? {}).length,
+				members: membersRef.current.length,
+			});
+		}
+		const { layers, conditionalObjectGroups } = drawScene(Pixi, app, assets, size.width, size.height, sceneMap, viewport);
 		const scene: RoomScene = {
 			roomMap: sceneMap,
 			viewport,
-			depthLayer,
-			objectSprites,
+			layers,
+			conditionalObjectGroups,
 			animatedCats: new Map(),
+			occlusionTileSignature: "",
 		};
 		sceneRef.current = scene;
 		syncSceneMembers(Pixi, assets, scene, membersRef.current, currentUserId, displayedPositionsRef.current, catAnimationStateRef.current);
@@ -957,6 +1330,7 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 	return (
 		<div className="relative h-full min-h-[520px] overflow-hidden bg-[#8cc5cf]">
 			<div ref={containerRef} className="absolute inset-0" />
+			<RoomCanvasDebugPanel summary={debugSummary} isReady={isReady} isVisible={isDebugVisible} size={size} />
 			{members.length === 0 ? (
 				<div className="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-3xl text-[#315227]">
 					loading...
