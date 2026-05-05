@@ -289,7 +289,7 @@ export const RoomPage = () => {
 				<RoomCanvas roomState={roomState} currentUserId={currentUser.id} onMoveCat={handleMoveCat} />
 			</motion.section>
 
-			<div className="absolute right-3 top-3 z-20 flex items-center gap-2 sm:right-5 sm:top-5">
+			<div className="absolute right-1.5 top-1.5 z-20 flex items-center sm:right-4 sm:top-4">
 				<PixelIconButton
 					type="button"
 					onClick={handleOpenFriends}
