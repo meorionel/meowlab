@@ -73,6 +73,17 @@ export const RoomPage = () => {
 		router.replace("/auth");
 	}, [clearSessionState, router]);
 
+	const handleSessionReplaced = useCallback(
+		(message?: string) => {
+			const notice = message ?? "该账号已在其他浏览器登录，本页面将退出。";
+			window.alert(notice);
+			clearSessionState();
+			setError(notice);
+			router.replace("/auth");
+		},
+		[clearSessionState, router],
+	);
+
 	const applyRoomState = useCallback((state: RoomState) => {
 		setRoomState(state);
 		setCurrentRoom({ id: state.roomId, ownerUserId: state.ownerUserId });
@@ -91,6 +102,7 @@ export const RoomPage = () => {
 		onRoomState: applyRoomState,
 		onCatJump: handleCatJumpEvent,
 		onAuthError: handleTokenExpired,
+		onSessionReplaced: handleSessionReplaced,
 	});
 
 	const loadFriendsData = useCallback(

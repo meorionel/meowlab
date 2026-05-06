@@ -12,6 +12,7 @@ export const users = pgTable(
 			.notNull()
 			.default(sql`lpad(nextval('users_uid_seq')::text, 9, '0')`),
 		passwordHash: varchar("password_hash", { length: 255 }).notNull(),
+		sessionVersion: integer("session_version").notNull().default(0),
 		emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 		updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),

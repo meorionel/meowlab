@@ -1,6 +1,7 @@
 import { jwt } from "@elysiajs/jwt";
 import { Elysia } from "elysia";
 import { z } from "zod";
+import type { RoomWebSocketHub } from "../../ws/room-ws-hub";
 import { AuthService } from "./auth.service";
 
 const loginBodySchema = z.object({
@@ -42,8 +43,8 @@ const verifyEmailBodySchema = z.object({
 	token: z.string().trim().min(1).max(512),
 });
 
-export function createAuthRoutes(jwtSecret: string) {
-	const authService = new AuthService();
+export function createAuthRoutes(jwtSecret: string, hub: RoomWebSocketHub) {
+	const authService = new AuthService(hub);
 
 	return new Elysia({ prefix: "/auth" })
 		.use(jwt({ name: "jwt", secret: jwtSecret }))

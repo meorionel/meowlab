@@ -33,7 +33,7 @@ const app = new Elysia()
 		return httpError.body;
 	})
 	.get("/health", () => ({ ok: true }))
-	.use(createAuthRoutes(env.JWT_SECRET))
+	.use(createAuthRoutes(env.JWT_SECRET, hub))
 	.use(createTestRoutes())
 	.use(createFriendRoutes(env.JWT_SECRET, hub))
 	.use(createRoomRoutes(env.JWT_SECRET, hub))

@@ -4,6 +4,8 @@ import { db } from "../../db/client";
 import { mailer } from "../../infra/mailer";
 import type { JwtService } from "../../shared/auth";
 import { badRequest, conflict, unauthorized } from "../../shared/errors";
+import { cleanupRemovedConnections } from "../../ws/room-presence";
+import type { RoomWebSocketHub } from "../../ws/room-ws-hub";
 import { RoomService } from "../rooms/room.service";
 import { UserRepository } from "../users/user.repository";
 import { EMAIL_VERIFICATION_PURPOSES, EmailVerificationRepository } from "./email-verification.repository";
@@ -37,8 +39,12 @@ type VerifyEmailInput = {
 
 export class AuthService {
 	private readonly users = new UserRepository(db);
-	private readonly rooms = new RoomService();
+	private readonly rooms: RoomService;
 	private readonly emailVerifications = new EmailVerificationRepository(db);
+
+	constructor(private readonly hub?: RoomWebSocketHub) {
+		this.rooms = new RoomService(hub);
+	}
 
 	async register(input: RegisterInput) {
 		const existingEmail = await this.users.findByEmail(input.email);
@@ -126,10 +132,24 @@ export class AuthService {
 			throw unauthorized("Please verify your email before logging in");
 		}
 
+		const sessionUser = await this.users.incrementSessionVersion(user.id);
+
+		if (!sessionUser) {
+			throw unauthorized("Invalid credentials");
+		}
+
+		if (this.hub) {
+			const removedConnections = this.hub.replaceUserSession(user.id);
+			if (removedConnections.length > 0) {
+				await cleanupRemovedConnections(this.hub, this.rooms, removedConnections);
+			}
+		}
+
 		const me = await this.rooms.getMe(user.id);
 		const token = await jwt.sign({
 			sub: user.id,
 			uid: user.uid,
+			sv: sessionUser.sessionVersion,
 		});
 
 		return {

@@ -64,7 +64,10 @@ export function createRoomWs(jwtSecret: string, hub: RoomWebSocketHub) {
 				};
 
 				setRoomWsData(ws, { roomConnectionId: connectionId, roomMeta: meta });
-				hub.add(connectionId, ws, meta);
+				const removedConnections = hub.add(connectionId, ws, meta);
+				if (removedConnections.length > 0) {
+					await cleanupRemovedConnections(hub, roomService, removedConnections);
+				}
 
 				if (result.previousRoomId && result.previousRoomId !== result.roomState.roomId) {
 					await broadcastRoomIfExistsAndCleanup(hub, roomService, result.previousRoomId);
@@ -86,7 +89,9 @@ export function createRoomWs(jwtSecret: string, hub: RoomWebSocketHub) {
 
 				const message = clientMessageSchema.parse(parseWsMessage(rawMessage));
 				if (data.roomConnectionId) {
-					hub.touch(data.roomConnectionId);
+					if (!hub.touch(data.roomConnectionId)) {
+						return;
+					}
 				}
 
 				if (message.type === "presence_ping") {

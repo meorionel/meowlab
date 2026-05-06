@@ -1,4 +1,7 @@
+import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { db } from "../db/client";
+import { users } from "../db/schema";
 import { unauthorized } from "./errors";
 
 export type JwtService = {
@@ -9,12 +12,14 @@ export type JwtService = {
 export type AuthUser = {
 	userId: string;
 	uid: string;
+	sessionVersion: number;
 };
 
 const jwtPayloadSchema = z
 	.object({
 		sub: z.string().uuid(),
 		uid: z.string().regex(/^\d{9}$/),
+		sv: z.coerce.number().int().nonnegative(),
 	})
 	.passthrough();
 
@@ -41,9 +46,20 @@ export async function verifyToken(jwt: JwtService, token: string) {
 		throw unauthorized("Invalid token payload");
 	}
 
+	const [user] = await db
+		.select({ uid: users.uid, sessionVersion: users.sessionVersion })
+		.from(users)
+		.where(eq(users.id, parsed.data.sub))
+		.limit(1);
+
+	if (!user || user.uid !== parsed.data.uid || user.sessionVersion !== parsed.data.sv) {
+		throw unauthorized("Session expired");
+	}
+
 	return {
 		userId: parsed.data.sub,
 		uid: parsed.data.uid,
+		sessionVersion: parsed.data.sv,
 	} satisfies AuthUser;
 }
 

@@ -5,6 +5,10 @@ export type RoomSocket = {
 	close(code?: number, reason?: string): void;
 };
 
+export const SESSION_REPLACED_CLOSE_CODE = 4001;
+export const SESSION_REPLACED_CLOSE_REASON = "SESSION_REPLACED";
+export const SESSION_REPLACED_MESSAGE = "该账号已在其他浏览器登录，本页面将退出。";
+
 export type ConnectionMeta = {
 	userId: string;
 	roomId: string;
@@ -21,12 +25,14 @@ export class RoomWebSocketHub {
 	private readonly connections = new Map<string, ConnectionRecord>();
 
 	add(connectionId: string, socket: RoomSocket, meta: ConnectionMeta) {
-		this.closeOtherUserSockets(meta.userId);
+		const removedConnections = this.closeOtherUserSockets(meta.userId);
 
 		const roomConnections = this.rooms.get(meta.roomId) ?? new Set<string>();
 		roomConnections.add(connectionId);
 		this.rooms.set(meta.roomId, roomConnections);
 		this.connections.set(connectionId, { socket, meta, lastSeenAt: Date.now() });
+
+		return removedConnections;
 	}
 
 	remove(connectionId: string) {
@@ -133,6 +139,20 @@ export class RoomWebSocketHub {
 		);
 	}
 
+	replaceUserSession(userId: string, excludeConnectionId?: string) {
+		return this.closeUserSockets(userId, {
+			excludeConnectionId,
+			message: {
+				type: "session_replaced",
+				payload: {
+					message: SESSION_REPLACED_MESSAGE,
+				},
+			},
+			closeCode: SESSION_REPLACED_CLOSE_CODE,
+			closeReason: SESSION_REPLACED_CLOSE_REASON,
+		});
+	}
+
 	private broadcast(roomId: string, message: unknown, options?: { excludeConnectionId?: string }) {
 		const encoded = JSON.stringify(message);
 		const roomConnections = this.rooms.get(roomId);
@@ -167,11 +187,44 @@ export class RoomWebSocketHub {
 	}
 
 	private closeOtherUserSockets(userId: string) {
+		return this.closeUserSockets(userId);
+	}
+
+	private closeUserSockets(
+		userId: string,
+		options: {
+			excludeConnectionId?: string;
+			message?: unknown;
+			closeCode?: number;
+			closeReason?: string;
+		} = {},
+	) {
+		const removed: ConnectionMeta[] = [];
+		const encodedMessage = options.message ? JSON.stringify(options.message) : null;
+
 		for (const [connectionId, { socket, meta }] of this.connections.entries()) {
+			if (connectionId === options.excludeConnectionId) {
+				continue;
+			}
+
 			if (meta.userId === userId) {
-				this.remove(connectionId);
-				socket.close(1000, "Joined from another connection");
+				const removedMeta = this.remove(connectionId);
+				if (removedMeta) {
+					removed.push(removedMeta);
+				}
+
+				if (encodedMessage) {
+					try {
+						socket.send(encodedMessage);
+					} catch {
+						// The socket is already unavailable; closing below is still enough to stop it.
+					}
+				}
+
+				socket.close(options.closeCode ?? 1000, options.closeReason ?? "Joined from another connection");
 			}
 		}
+
+		return removed;
 	}
 }

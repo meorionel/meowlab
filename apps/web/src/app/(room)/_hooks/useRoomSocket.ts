@@ -10,18 +10,24 @@ type UseRoomSocketOptions = {
 	onRoomState: (state: RoomState) => void;
 	onCatJump?: (userId: string) => void;
 	onAuthError?: () => void;
+	onSessionReplaced?: (message?: string) => void;
 };
 
-export const useRoomSocket = ({ token, roomId, onRoomState, onCatJump, onAuthError }: UseRoomSocketOptions) => {
+const SESSION_REPLACED_CLOSE_CODE = 4001;
+const SESSION_REPLACED_CLOSE_REASON = "SESSION_REPLACED";
+
+export const useRoomSocket = ({ token, roomId, onRoomState, onCatJump, onAuthError, onSessionReplaced }: UseRoomSocketOptions) => {
 	const socketRef = useRef<WebSocket | null>(null);
 	const reconnectTimerRef = useRef<number | null>(null);
 	const heartbeatTimerRef = useRef<number | null>(null);
 	const didReconnectRef = useRef(false);
+	const didHandleSessionReplacedRef = useRef(false);
 	const pendingMoveRef = useRef<{ x: number; y: number } | null>(null);
 	const isRoomSocketReadyRef = useRef(false);
 	const onRoomStateRef = useRef(onRoomState);
 	const onCatJumpRef = useRef(onCatJump);
 	const onAuthErrorRef = useRef(onAuthError);
+	const onSessionReplacedRef = useRef(onSessionReplaced);
 	const [status, setStatus] = useState<RoomSocketStatus>("disconnected");
 	const [lastError, setLastError] = useState<string | null>(null);
 
@@ -36,6 +42,10 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onCatJump, onAuthErr
 	useEffect(() => {
 		onAuthErrorRef.current = onAuthError;
 	}, [onAuthError]);
+
+	useEffect(() => {
+		onSessionReplacedRef.current = onSessionReplaced;
+	}, [onSessionReplaced]);
 
 	useEffect(() => {
 		if (!token || !roomId) {
@@ -67,9 +77,21 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onCatJump, onAuthErr
 			socket.send(JSON.stringify({ type: "presence_ping" }));
 		};
 
+		const handleSessionReplaced = (message?: string) => {
+			if (didHandleSessionReplacedRef.current) {
+				return;
+			}
+
+			didHandleSessionReplacedRef.current = true;
+			clearReconnectTimer();
+			clearHeartbeatTimer();
+			onSessionReplacedRef.current?.(message);
+		};
+
 		const connect = () => {
 			clearReconnectTimer();
 			clearHeartbeatTimer();
+			didHandleSessionReplacedRef.current = false;
 			setStatus("connecting");
 			setLastError(null);
 
@@ -104,6 +126,11 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onCatJump, onAuthErr
 						return;
 					}
 
+					if (message.type === "session_replaced") {
+						handleSessionReplaced(message.payload?.message);
+						return;
+					}
+
 					if (message.type === "error") {
 						const errorMessage = message.payload?.message ?? "WebSocket error";
 						setLastError(errorMessage);
@@ -122,7 +149,7 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onCatJump, onAuthErr
 				setLastError("WebSocket connection error");
 			};
 
-			socket.onclose = () => {
+			socket.onclose = (event) => {
 				clearHeartbeatTimer();
 				if (socketRef.current === socket) {
 					socketRef.current = null;
@@ -130,7 +157,12 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onCatJump, onAuthErr
 				isRoomSocketReadyRef.current = false;
 				setStatus("disconnected");
 
-				if (!closedByEffect && !didReconnectRef.current) {
+				if (event.code === SESSION_REPLACED_CLOSE_CODE || event.reason === SESSION_REPLACED_CLOSE_REASON) {
+					handleSessionReplaced();
+					return;
+				}
+
+				if (!closedByEffect && !didReconnectRef.current && !didHandleSessionReplacedRef.current) {
 					didReconnectRef.current = true;
 					reconnectTimerRef.current = window.setTimeout(connect, 1200);
 				}
@@ -162,6 +194,7 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onCatJump, onAuthErr
 			clearReconnectTimer();
 			clearHeartbeatTimer();
 			didReconnectRef.current = false;
+			didHandleSessionReplacedRef.current = false;
 			socketRef.current?.close();
 			socketRef.current = null;
 			isRoomSocketReadyRef.current = false;

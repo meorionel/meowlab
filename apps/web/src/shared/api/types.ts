@@ -175,4 +175,10 @@ export type ServerRoomMessage =
 			payload?: {
 				message?: string;
 			};
+	  }
+	| {
+			type: "session_replaced";
+			payload?: {
+				message?: string;
+			};
 	  };

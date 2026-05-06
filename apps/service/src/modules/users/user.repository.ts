@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../db/client";
 import { cats, rooms, users, type Cat, type Room, type User } from "../../db/schema";
 
@@ -35,6 +35,16 @@ export class UserRepository {
 
 	async updatePasswordHash(userId: string, passwordHash: string): Promise<User | null> {
 		const [user] = await this.db.update(users).set({ passwordHash, updatedAt: new Date() }).where(eq(users.id, userId)).returning();
+
+		return user ?? null;
+	}
+
+	async incrementSessionVersion(userId: string): Promise<User | null> {
+		const [user] = await this.db
+			.update(users)
+			.set({ sessionVersion: sql`${users.sessionVersion} + 1`, updatedAt: new Date() })
+			.where(eq(users.id, userId))
+			.returning();
 
 		return user ?? null;
 	}
