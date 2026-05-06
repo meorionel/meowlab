@@ -120,7 +120,8 @@ type RoomCanvasProps = {
 	catJumpEvent: { userId: string; eventId: number } | null;
 	onMoveCat: (x: number, y: number) => void;
 	onJumpCat: () => boolean;
-	onReady?: () => void;
+	onReady?: (roomId: string) => void;
+	onError?: (message: string) => void;
 };
 
 type RoomCanvasDebugSummary = {
@@ -1128,7 +1129,7 @@ const RoomCanvasDebugPanel = ({
 	);
 };
 
-export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, onMoveCat, onJumpCat, onReady }: RoomCanvasProps) => {
+export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, onMoveCat, onJumpCat, onReady, onError }: RoomCanvasProps) => {
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const appRef = useRef<import("pixi.js").Application | null>(null);
 	const pixiRef = useRef<PixiModule | null>(null);
@@ -1139,15 +1140,18 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, onMoveCat, 
 	const onMoveCatRef = useRef(onMoveCat);
 	const onJumpCatRef = useRef(onJumpCat);
 	const onReadyRef = useRef(onReady);
+	const onErrorRef = useRef(onError);
 	const hasReportedReadyRef = useRef(false);
 	const displayedPositionsRef = useRef(new Map<string, CanvasPosition>());
 	const catAnimationStateRef = useRef(new Map<string, CatAnimationState>());
 	const [isReady, setIsReady] = useState(false);
+	const [canvasError, setCanvasError] = useState<string | null>(null);
 	const [isDebugVisible, setIsDebugVisible] = useState(getInitialDebugVisibility);
 	const [size, setSize] = useState({ width: 1200, height: 720 });
 	const isDebugVisibleRef = useRef(isDebugVisible);
 
 	const members = useMemo(() => roomState?.members ?? [], [roomState?.members]);
+	const roomId = roomState?.roomId ?? null;
 	const roomMap = roomState?.map ?? null;
 	const roomMapKey = useMemo(() => (roomMap ? JSON.stringify(roomMap) : ""), [roomMap]);
 	const debugSummary = useMemo(() => createRoomDebugSummary(roomState, members), [members, roomState]);
@@ -1208,8 +1212,12 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, onMoveCat, 
 	}, [onReady]);
 
 	useEffect(() => {
+		onErrorRef.current = onError;
+	}, [onError]);
+
+	useEffect(() => {
 		hasReportedReadyRef.current = false;
-	}, [roomMapKey]);
+	}, [roomId, roomMapKey]);
 
 	useEffect(() => {
 		const container = containerRef.current;
@@ -1239,55 +1247,68 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, onMoveCat, 
 				});
 			}
 
-			const Pixi = await import("pixi.js");
-			if (disposed || !containerRef.current) {
-				if (isDebugVisibleRef.current) {
-					console.info("[RoomCanvas] pixi setup aborted", {
-						disposed,
-						hasContainer: Boolean(containerRef.current),
-					});
+			let app: PixiApplication | null = null;
+
+			try {
+				const Pixi = await import("pixi.js");
+				if (disposed || !containerRef.current) {
+					if (isDebugVisibleRef.current) {
+						console.info("[RoomCanvas] pixi setup aborted", {
+							disposed,
+							hasContainer: Boolean(containerRef.current),
+						});
+					}
+					return;
 				}
-				return;
-			}
 
-			pixiRef.current = Pixi;
-			const app = new Pixi.Application();
-			const width = Math.max(320, Math.floor(containerRef.current.clientWidth));
-			const height = Math.max(520, Math.floor(containerRef.current.clientHeight));
-			await app.init({
-				antialias: false,
-				autoDensity: true,
-				backgroundAlpha: 0,
-				resolution: getPixiResolution(),
-				width,
-				height,
-			});
-			await loadPixelFont();
-
-			const [grassSheet, waterSheet, objectSheet, catSheet] = await Promise.all([
-				loadTexture(Pixi, "/game/scene/Grass.png"),
-				loadTexture(Pixi, "/game/scene/Water.png"),
-				loadTexture(Pixi, "/game/scene/Basic_Grass_Biom_things.png"),
-				loadTexture(Pixi, "/game/cat/Basic Charakter Spritesheet.png"),
-			]);
-
-			if (disposed || !containerRef.current) {
-				safeDestroyApplication(app);
-				return;
-			}
-
-			assetsRef.current = createRoomAssets(Pixi, grassSheet, waterSheet, objectSheet, catSheet);
-			app.stage.sortableChildren = true;
-			app.canvas.className = "h-full w-full";
-			containerRef.current.appendChild(app.canvas);
-			appRef.current = app;
-			if (isDebugVisibleRef.current) {
-				console.info("[RoomCanvas] pixi setup ready", {
+				pixiRef.current = Pixi;
+				app = new Pixi.Application();
+				const width = Math.max(320, Math.floor(containerRef.current.clientWidth));
+				const height = Math.max(520, Math.floor(containerRef.current.clientHeight));
+				await app.init({
+					antialias: false,
+					autoDensity: true,
+					backgroundAlpha: 0,
+					resolution: getPixiResolution(),
 					width,
 					height,
 				});
+				await loadPixelFont();
+
+				const [grassSheet, waterSheet, objectSheet, catSheet] = await Promise.all([
+					loadTexture(Pixi, "/game/scene/Grass.png"),
+					loadTexture(Pixi, "/game/scene/Water.png"),
+					loadTexture(Pixi, "/game/scene/Basic_Grass_Biom_things.png"),
+					loadTexture(Pixi, "/game/cat/Basic Charakter Spritesheet.png"),
+				]);
+
+				if (disposed || !containerRef.current) {
+					safeDestroyApplication(app);
+					return;
+				}
+
+				assetsRef.current = createRoomAssets(Pixi, grassSheet, waterSheet, objectSheet, catSheet);
+				app.stage.sortableChildren = true;
+				app.canvas.className = "h-full w-full";
+				containerRef.current.appendChild(app.canvas);
+				appRef.current = app;
+				if (isDebugVisibleRef.current) {
+					console.info("[RoomCanvas] pixi setup ready", {
+						width,
+						height,
+					});
+				}
+				setCanvasError(null);
+				setIsReady(true);
+			} catch (setupError) {
+				const message = setupError instanceof Error ? setupError.message : "Failed to load room canvas.";
+				if (app) {
+					safeDestroyApplication(app);
+				}
+				console.error("[RoomCanvas] pixi setup failed", setupError);
+				setCanvasError(message);
+				onErrorRef.current?.(message);
 			}
-			setIsReady(true);
 		};
 
 		void setup();
@@ -1326,84 +1347,91 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, onMoveCat, 
 		displayedPositionsRef.current.clear();
 		catAnimationStateRef.current.clear();
 
-		if (!sceneMap || !roomMapKey) {
+		if (!sceneMap || !roomMapKey || !roomId) {
 			if (isDebugVisibleRef.current) {
 				console.info("[RoomCanvas] scene draw skipped: no map", {
 					hasSceneMap: Boolean(sceneMap),
 					roomMapKeyLength: roomMapKey.length,
+					roomId,
 				});
 			}
 			return;
 		}
 
-		app.stage.eventMode = "static";
-		app.stage.hitArea = app.screen;
+		try {
+			app.stage.eventMode = "static";
+			app.stage.hitArea = app.screen;
 
-		const viewport = getRoomViewport(size.width, size.height, sceneMap);
-		if (isDebugVisibleRef.current) {
-			console.info("[RoomCanvas] drawing scene", {
-				size: {
-					width: size.width,
-					height: size.height,
-				},
+			const viewport = getRoomViewport(size.width, size.height, sceneMap);
+			if (isDebugVisibleRef.current) {
+				console.info("[RoomCanvas] drawing scene", {
+					size: {
+						width: size.width,
+						height: size.height,
+					},
+					viewport,
+					objects: sceneMap.objects?.length ?? 0,
+					catalog: Object.keys(sceneMap.objectCatalog ?? {}).length,
+					members: membersRef.current.length,
+				});
+			}
+			const { layers, conditionalObjectGroups } = drawScene(Pixi, app, assets, size.width, size.height, sceneMap, viewport);
+			const scene: RoomScene = {
+				roomMap: sceneMap,
 				viewport,
-				objects: sceneMap.objects?.length ?? 0,
-				catalog: Object.keys(sceneMap.objectCatalog ?? {}).length,
-				members: membersRef.current.length,
-			});
+				layers,
+				conditionalObjectGroups,
+				animatedCats: new Map(),
+				occlusionTileSignature: "",
+			};
+			sceneRef.current = scene;
+			syncSceneMembers(Pixi, assets, scene, membersRef.current, currentUserId, () => onJumpCatRef.current(), displayedPositionsRef.current, catAnimationStateRef.current);
+			if (!hasReportedReadyRef.current) {
+				hasReportedReadyRef.current = true;
+				onReadyRef.current?.(roomId);
+			}
+
+			const animateCats = () => {
+				const currentScene = sceneRef.current;
+				if (!currentScene) {
+					return;
+				}
+
+				animateSceneCats(currentScene, assets, displayedPositionsRef.current, app.ticker.deltaMS || 16.67);
+			};
+
+			app.ticker.add(animateCats);
+
+			const handlePointerDown = (event: PixiPointerEvent) => {
+				const currentScene = sceneRef.current;
+				if (!currentScene) {
+					return;
+				}
+
+				const worldPosition = screenToWorld({ x: event.global.x, y: event.global.y }, currentScene.viewport);
+				if (!isWalkableWorldPosition(worldPosition, currentScene.roomMap)) {
+					return;
+				}
+
+				onMoveCatRef.current(Math.round(worldPosition.x), Math.round(worldPosition.y));
+			};
+
+			const stageEvents = app.stage as unknown as PixiEventTarget;
+			stageEvents.addEventListener("pointerdown", handlePointerDown);
+
+			return () => {
+				(app.ticker as PixiTicker | null)?.remove(animateCats);
+				stageEvents.removeEventListener("pointerdown", handlePointerDown);
+				if (sceneRef.current === scene) {
+					sceneRef.current = null;
+				}
+			};
+		} catch (drawError) {
+			const message = drawError instanceof Error ? drawError.message : "Failed to draw room canvas.";
+			console.error("[RoomCanvas] scene draw failed", drawError);
+			onErrorRef.current?.(message);
 		}
-		const { layers, conditionalObjectGroups } = drawScene(Pixi, app, assets, size.width, size.height, sceneMap, viewport);
-		const scene: RoomScene = {
-			roomMap: sceneMap,
-			viewport,
-			layers,
-			conditionalObjectGroups,
-			animatedCats: new Map(),
-			occlusionTileSignature: "",
-		};
-		sceneRef.current = scene;
-		syncSceneMembers(Pixi, assets, scene, membersRef.current, currentUserId, () => onJumpCatRef.current(), displayedPositionsRef.current, catAnimationStateRef.current);
-		if (!hasReportedReadyRef.current) {
-			hasReportedReadyRef.current = true;
-			onReadyRef.current?.();
-		}
-
-		const animateCats = () => {
-			const currentScene = sceneRef.current;
-			if (!currentScene) {
-				return;
-			}
-
-			animateSceneCats(currentScene, assets, displayedPositionsRef.current, app.ticker.deltaMS || 16.67);
-		};
-
-		app.ticker.add(animateCats);
-
-		const handlePointerDown = (event: PixiPointerEvent) => {
-			const currentScene = sceneRef.current;
-			if (!currentScene) {
-				return;
-			}
-
-			const worldPosition = screenToWorld({ x: event.global.x, y: event.global.y }, currentScene.viewport);
-			if (!isWalkableWorldPosition(worldPosition, currentScene.roomMap)) {
-				return;
-			}
-
-			onMoveCatRef.current(Math.round(worldPosition.x), Math.round(worldPosition.y));
-		};
-
-		const stageEvents = app.stage as unknown as PixiEventTarget;
-		stageEvents.addEventListener("pointerdown", handlePointerDown);
-
-		return () => {
-			(app.ticker as PixiTicker | null)?.remove(animateCats);
-			stageEvents.removeEventListener("pointerdown", handlePointerDown);
-			if (sceneRef.current === scene) {
-				sceneRef.current = null;
-			}
-		};
-	}, [currentUserId, isReady, roomMapKey, size.height, size.width]);
+	}, [currentUserId, isReady, roomId, roomMapKey, size.height, size.width]);
 
 	useEffect(() => {
 		const Pixi = pixiRef.current;
@@ -1433,7 +1461,12 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, onMoveCat, 
 		<div className="relative h-full min-h-[520px] overflow-hidden bg-[#8cc5cf]">
 			<div ref={containerRef} className="absolute inset-0" />
 			<RoomCanvasDebugPanel summary={debugSummary} isReady={isReady} isVisible={isDebugVisible} size={size} />
-			{members.length === 0 ? (
+			{canvasError ? (
+				<div className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center text-2xl text-[#315227]">
+					{canvasError}
+				</div>
+			) : null}
+			{!canvasError && members.length === 0 ? (
 				<div className="pointer-events-none absolute inset-0 flex items-center justify-center text-center text-3xl text-[#315227]">
 					loading...
 				</div>

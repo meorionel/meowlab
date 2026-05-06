@@ -53,6 +53,7 @@ export const RoomPage = () => {
 	const [isLoadingFriends, setIsLoadingFriends] = useState(false);
 	const [isFriendMutationPending, setIsFriendMutationPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const [canvasError, setCanvasError] = useState<string | null>(null);
 	const [friendError, setFriendError] = useState<string | null>(null);
 
 	const clearSessionState = useCallback(() => {
@@ -281,7 +282,7 @@ export const RoomPage = () => {
 	const members = roomState?.members ?? [];
 	const roomId = roomState?.roomId ?? null;
 	const isRoomCanvasReady = Boolean(roomId && readyRoomCanvasId === roomId);
-	const isLoadingRoom = isBooting || !isRoomCanvasReady;
+	const isLoadingRoom = isBooting || (!canvasError && !isRoomCanvasReady);
 
 	if (isBooting) {
 		return <RoomLoading />;
@@ -307,7 +308,11 @@ export const RoomPage = () => {
 					catJumpEvent={catJumpEvent}
 					onMoveCat={handleMoveCat}
 					onJumpCat={handleJumpCat}
-					onReady={() => setReadyRoomCanvasId(roomState?.roomId ?? null)}
+					onReady={(readyRoomId) => {
+						setCanvasError(null);
+						setReadyRoomCanvasId(readyRoomId);
+					}}
+					onError={(message) => setCanvasError(message)}
 				/>
 			</motion.section>
 
@@ -354,7 +359,7 @@ export const RoomPage = () => {
 
 			<RoomToolbar
 				canLeaveRoom={currentRoom.ownerUserId !== currentUser.id}
-				error={socketError ?? error}
+				error={canvasError ?? socketError ?? error}
 				isOpen={isRoomDrawerOpen}
 				isLeavingRoom={isLeavingRoom}
 				members={members}
