@@ -111,6 +111,7 @@ type RoomCanvasProps = {
 	roomState: RoomState | null;
 	currentUserId: string;
 	onMoveCat: (x: number, y: number) => void;
+	onReady?: () => void;
 };
 
 type RoomCanvasDebugSummary = {
@@ -1058,7 +1059,7 @@ const RoomCanvasDebugPanel = ({
 	);
 };
 
-export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasProps) => {
+export const RoomCanvas = ({ roomState, currentUserId, onMoveCat, onReady }: RoomCanvasProps) => {
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const appRef = useRef<import("pixi.js").Application | null>(null);
 	const pixiRef = useRef<PixiModule | null>(null);
@@ -1067,6 +1068,8 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 	const roomMapRef = useRef<RoomMap | null>(null);
 	const membersRef = useRef<RoomMember[]>([]);
 	const onMoveCatRef = useRef(onMoveCat);
+	const onReadyRef = useRef(onReady);
+	const hasReportedReadyRef = useRef(false);
 	const displayedPositionsRef = useRef(new Map<string, CanvasPosition>());
 	const catAnimationStateRef = useRef(new Map<string, CatAnimationState>());
 	const [isReady, setIsReady] = useState(false);
@@ -1125,6 +1128,14 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 	useEffect(() => {
 		onMoveCatRef.current = onMoveCat;
 	}, [onMoveCat]);
+
+	useEffect(() => {
+		onReadyRef.current = onReady;
+	}, [onReady]);
+
+	useEffect(() => {
+		hasReportedReadyRef.current = false;
+	}, [roomMapKey]);
 
 	useEffect(() => {
 		const container = containerRef.current;
@@ -1278,6 +1289,10 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat }: RoomCanvasPr
 		};
 		sceneRef.current = scene;
 		syncSceneMembers(Pixi, assets, scene, membersRef.current, currentUserId, displayedPositionsRef.current, catAnimationStateRef.current);
+		if (!hasReportedReadyRef.current) {
+			hasReportedReadyRef.current = true;
+			onReadyRef.current?.();
+		}
 
 		const animateCats = () => {
 			const currentScene = sceneRef.current;

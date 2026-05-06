@@ -15,12 +15,12 @@ import {
 import { ApiError } from "@/shared/api/http";
 import { getRoom, joinRoom, leaveRoom } from "@/shared/api/rooms";
 import type { FriendsResponse, Room, RoomState, User } from "@/shared/api/types";
-import { PixelIconButton } from "@/shared/components/pixel";
+import { PixelCard, PixelIconButton, PixelTextButton } from "@/shared/components/pixel";
 import { authStorage } from "@/shared/storage/authStorage";
 
 import { FriendMenu } from "./FriendMenu";
 import { RoomCanvas } from "./RoomCanvas";
-import styles from "./RoomPage.module.css";
+import { RoomLoading } from "./RoomLoading";
 import { RoomToolbar } from "./RoomToolbar";
 import { useRoomSocket } from "../_hooks/useRoomSocket";
 
@@ -46,6 +46,7 @@ export const RoomPage = () => {
 	const [isRoomDrawerOpen, setIsRoomDrawerOpen] = useState(false);
 	const [isFriendMenuOpen, setIsFriendMenuOpen] = useState(false);
 	const [isBooting, setIsBooting] = useState(true);
+	const [readyRoomCanvasId, setReadyRoomCanvasId] = useState<string | null>(null);
 	const [isJoining, setIsJoining] = useState(false);
 	const [isLeavingRoom, setIsLeavingRoom] = useState(false);
 	const [isLoadingFriends, setIsLoadingFriends] = useState(false);
@@ -261,24 +262,21 @@ export const RoomPage = () => {
 	);
 
 	const members = roomState?.members ?? [];
+	const roomId = roomState?.roomId ?? null;
+	const isRoomCanvasReady = Boolean(roomId && readyRoomCanvasId === roomId);
+	const isLoadingRoom = isBooting || !isRoomCanvasReady;
 
 	if (isBooting) {
-		return (
-			<div className="flex min-h-dvh items-center justify-center">
-				<span className={styles.loadingText}>loading meowlab...</span>
-			</div>
-		);
+		return <RoomLoading />;
 	}
 
 	if (!token || !currentUser || !currentRoom) {
 		return (
 			<main className="flex min-h-dvh items-center justify-center px-4">
-				<section className="game-panel max-w-md rounded-lg p-6 text-center">
+				<PixelCard className="max-w-md rounded-lg p-6 text-center">
 					<p className="text-3xl text-[#23411f]">{error ?? "Please log in to enter MeowLab."}</p>
-					<button type="button" className="game-button mt-5 rounded-md px-5 py-2 text-2xl" onClick={() => router.replace("/auth")}>
-						go to login
-					</button>
-				</section>
+					<PixelTextButton className="mt-5 text-2xl" onClick={() => router.replace("/auth")} text="go to login" />
+				</PixelCard>
 			</main>
 		);
 	}
@@ -286,8 +284,12 @@ export const RoomPage = () => {
 	return (
 		<main className="relative h-dvh min-h-[520px] overflow-hidden bg-[#b8e986]">
 			<motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }} className="absolute inset-0">
-				<RoomCanvas roomState={roomState} currentUserId={currentUser.id} onMoveCat={handleMoveCat} />
+				<RoomCanvas roomState={roomState} currentUserId={currentUser.id} onMoveCat={handleMoveCat} onReady={() => setReadyRoomCanvasId(roomState?.roomId ?? null)} />
 			</motion.section>
+
+			{isLoadingRoom ? (
+				<RoomLoading fullscreen={false} className="absolute inset-0 z-30" />
+			) : null}
 
 			<div className="absolute right-1.5 top-1.5 z-20 flex items-center sm:right-4 sm:top-4">
 				<PixelIconButton
