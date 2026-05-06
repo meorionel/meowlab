@@ -120,7 +120,20 @@ export class RoomWebSocketHub {
 		});
 	}
 
-	private broadcast(roomId: string, message: unknown) {
+	async broadcastCatJump(roomId: string, userId: string, excludeConnectionId?: string) {
+		return this.broadcast(
+			roomId,
+			{
+				type: "cat_jump",
+				payload: {
+					userId,
+				},
+			},
+			{ excludeConnectionId },
+		);
+	}
+
+	private broadcast(roomId: string, message: unknown, options?: { excludeConnectionId?: string }) {
 		const encoded = JSON.stringify(message);
 		const roomConnections = this.rooms.get(roomId);
 		const removed: ConnectionMeta[] = [];
@@ -130,6 +143,10 @@ export class RoomWebSocketHub {
 		}
 
 		for (const connectionId of roomConnections) {
+			if (connectionId === options?.excludeConnectionId) {
+				continue;
+			}
+
 			const connection = this.connections.get(connectionId);
 			if (!connection) {
 				roomConnections.delete(connectionId);

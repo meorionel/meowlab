@@ -8,10 +8,11 @@ type UseRoomSocketOptions = {
 	token: string | null;
 	roomId: string | null;
 	onRoomState: (state: RoomState) => void;
+	onCatJump?: (userId: string) => void;
 	onAuthError?: () => void;
 };
 
-export const useRoomSocket = ({ token, roomId, onRoomState, onAuthError }: UseRoomSocketOptions) => {
+export const useRoomSocket = ({ token, roomId, onRoomState, onCatJump, onAuthError }: UseRoomSocketOptions) => {
 	const socketRef = useRef<WebSocket | null>(null);
 	const reconnectTimerRef = useRef<number | null>(null);
 	const heartbeatTimerRef = useRef<number | null>(null);
@@ -19,6 +20,7 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onAuthError }: UseRo
 	const pendingMoveRef = useRef<{ x: number; y: number } | null>(null);
 	const isRoomSocketReadyRef = useRef(false);
 	const onRoomStateRef = useRef(onRoomState);
+	const onCatJumpRef = useRef(onCatJump);
 	const onAuthErrorRef = useRef(onAuthError);
 	const [status, setStatus] = useState<RoomSocketStatus>("disconnected");
 	const [lastError, setLastError] = useState<string | null>(null);
@@ -26,6 +28,10 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onAuthError }: UseRo
 	useEffect(() => {
 		onRoomStateRef.current = onRoomState;
 	}, [onRoomState]);
+
+	useEffect(() => {
+		onCatJumpRef.current = onCatJump;
+	}, [onCatJump]);
 
 	useEffect(() => {
 		onAuthErrorRef.current = onAuthError;
@@ -90,6 +96,11 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onAuthError }: UseRo
 						setStatus("connected");
 						onRoomStateRef.current(message.payload);
 						flushPendingMove(socket, pendingMoveRef, setLastError);
+						return;
+					}
+
+					if (message.type === "cat_jump") {
+						onCatJumpRef.current?.(message.payload.userId);
 						return;
 					}
 
@@ -182,10 +193,28 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onAuthError }: UseRo
 		return true;
 	}, []);
 
+	const sendCatJump = useCallback(() => {
+		const socket = socketRef.current;
+		if (!socket || socket.readyState !== WebSocket.OPEN || !isRoomSocketReadyRef.current) {
+			return false;
+		}
+
+		try {
+			socket.send(JSON.stringify({ type: "cat_jump" }));
+		} catch {
+			setLastError("WebSocket send failed");
+			socket.close();
+			return false;
+		}
+
+		return true;
+	}, []);
+
 	return {
 		status,
 		lastError,
 		sendCatMove,
+		sendCatJump,
 	};
 };
 

@@ -7,6 +7,7 @@ type PixiModule = typeof import("pixi.js");
 type PixiApplication = import("pixi.js").Application;
 type PixiContainer = import("pixi.js").Container;
 type PixiDisplayObject = import("pixi.js").ContainerChild;
+type PixiGraphics = import("pixi.js").Graphics;
 type PixiSprite = import("pixi.js").Sprite;
 type PixiText = import("pixi.js").Text;
 type PixiTexture = import("pixi.js").Texture;
@@ -50,6 +51,10 @@ type CatMovementPlan = {
 	stepIndex: number;
 };
 
+type CatJumpState = {
+	elapsedMS: number;
+};
+
 type RoomAssets = {
 	waterBase: PixiTexture;
 	grassSheet: PixiTexture;
@@ -62,11 +67,13 @@ type RoomAssets = {
 type AnimatedCat = {
 	userId: string;
 	body: PixiContainer;
+	shadow: PixiGraphics;
 	sprite: PixiSprite;
 	label: PixiText;
 	target: CanvasPosition;
 	animation: CatAnimationState;
 	movementPlan: CatMovementPlan | null;
+	jump: CatJumpState | null;
 	isOwnCat: boolean;
 };
 
@@ -110,7 +117,9 @@ type RoomScene = {
 type RoomCanvasProps = {
 	roomState: RoomState | null;
 	currentUserId: string;
+	catJumpEvent: { userId: string; eventId: number } | null;
 	onMoveCat: (x: number, y: number) => void;
+	onJumpCat: () => boolean;
 	onReady?: () => void;
 };
 
@@ -163,6 +172,11 @@ const PIXEL_FONT_FAMILY = "BoutiqueBitmap9x9 1.6 R";
 // 动画换帧间隔, 数值越小动画越快.
 const IDLE_FRAME_MS = 420;
 const WALK_FRAME_MS = 180;
+const CAT_JUMP_DURATION_MS = 420;
+const CAT_JUMP_HEIGHT = 24;
+const CAT_CLICK_HIT_WIDTH = 34;
+const CAT_CLICK_HIT_HEIGHT = 40;
+const CAT_CLICK_HIT_Y = -44;
 const CAT_CURSOR = 'url("/game/ui/cursor/Catpaw.png") 0 0, pointer';
 const DEBUG_ROOM_CANVAS_DEFAULT = false;
 const ROOM_CANVAS_DEBUG_STORAGE_KEY = "meowlab:roomCanvasDebug";
@@ -717,6 +731,16 @@ const drawScene = (Pixi: PixiModule, app: PixiApplication, assets: RoomAssets, w
 
 const drawCat = (Pixi: PixiModule, member: RoomMember, texture: PixiTexture, isOwnCat: boolean, viewportScale: number) => {
 	const body = new Pixi.Container();
+	if (isOwnCat) {
+		body.eventMode = "static";
+		body.cursor = CAT_CURSOR;
+		body.hitArea = new Pixi.Rectangle(
+			(-CAT_CLICK_HIT_WIDTH * viewportScale) / 2,
+			CAT_CLICK_HIT_Y * viewportScale,
+			CAT_CLICK_HIT_WIDTH * viewportScale,
+			CAT_CLICK_HIT_HEIGHT * viewportScale,
+		);
+	}
 
 	const shadow = new Pixi.Graphics();
 	shadow
@@ -743,7 +767,7 @@ const drawCat = (Pixi: PixiModule, member: RoomMember, texture: PixiTexture, isO
 	label.anchor.set(0.5);
 
 	body.addChild(shadow, sprite);
-	return { body, sprite, label };
+	return { body, shadow, sprite, label };
 };
 
 const safeDestroyDisplayObject = (child: PixiDisplayObject, options?: { children?: boolean }) => {
@@ -799,6 +823,46 @@ const positionCat = (animatedCat: Pick<AnimatedCat, "body" | "label">, position:
 	animatedCat.body.zIndex = screenPosition.y;
 	animatedCat.label.position.set(screenPosition.x, screenPosition.y + CAT_LABEL_Y * viewport.scale);
 	animatedCat.label.zIndex = screenPosition.y;
+};
+
+const startCatJump = (animatedCat: AnimatedCat) => {
+	if (animatedCat.jump) {
+		return;
+	}
+
+	animatedCat.jump = { elapsedMS: 0 };
+};
+
+const requestCatJump = (animatedCat: AnimatedCat, onJumpCat: () => boolean) => {
+	if (!animatedCat.isOwnCat || animatedCat.jump) {
+		return;
+	}
+
+	startCatJump(animatedCat);
+	onJumpCat();
+};
+
+const updateCatJump = (animatedCat: AnimatedCat, deltaMS: number, viewport: RoomViewport) => {
+	if (!animatedCat.jump) {
+		animatedCat.sprite.y = 0;
+		animatedCat.shadow.alpha = 1;
+		animatedCat.shadow.scale.set(1);
+		return;
+	}
+
+	animatedCat.jump.elapsedMS += deltaMS;
+	const progress = Math.min(1, animatedCat.jump.elapsedMS / CAT_JUMP_DURATION_MS);
+	const arc = Math.sin(progress * Math.PI);
+	animatedCat.sprite.y = -Math.round(CAT_JUMP_HEIGHT * viewport.scale * arc);
+	animatedCat.shadow.alpha = 1 - arc * 0.35;
+	animatedCat.shadow.scale.set(1 - arc * 0.22, 1 - arc * 0.14);
+
+	if (progress >= 1) {
+		animatedCat.jump = null;
+		animatedCat.sprite.y = 0;
+		animatedCat.shadow.alpha = 1;
+		animatedCat.shadow.scale.set(1);
+	}
 };
 
 const getDisplayedCatTileSignature = (scene: RoomScene, displayedPositions: Map<string, CanvasPosition>) => {
@@ -878,6 +942,7 @@ const syncSceneMembers = (
 	scene: RoomScene,
 	members: RoomMember[],
 	currentUserId: string,
+	onJumpCat: () => boolean,
 	displayedPositions: Map<string, CanvasPosition>,
 	catAnimationStates: Map<string, CatAnimationState>,
 ) => {
@@ -906,7 +971,7 @@ const syncSceneMembers = (
 		catAnimationStates.set(member.userId, animation);
 
 		if (!animatedCat) {
-			const { body, sprite, label } = drawCat(
+			const { body, shadow, sprite, label } = drawCat(
 				Pixi,
 				member,
 				assets.catFrames[animation.direction][animation.action][animation.frameIndex],
@@ -915,23 +980,26 @@ const syncSceneMembers = (
 			);
 			const displayedPosition = displayedPositions.get(member.userId) ?? target;
 
-			if (isOwnCat) {
-				body.eventMode = "static";
-				body.cursor = CAT_CURSOR;
-			}
-
-			animatedCat = {
+			const newAnimatedCat: AnimatedCat = {
 				userId: member.userId,
 				body,
+				shadow,
 				sprite,
 				label,
 				target,
 				animation,
 				movementPlan: null,
+				jump: null,
 				isOwnCat,
 			};
-			positionCat(animatedCat, displayedPosition, scene.viewport);
-			scene.animatedCats.set(member.userId, animatedCat);
+			if (isOwnCat) {
+				(body as unknown as PixiEventTarget).addEventListener("pointerdown", (event) => {
+					event.stopPropagation();
+					requestCatJump(newAnimatedCat, onJumpCat);
+				});
+			}
+			positionCat(newAnimatedCat, displayedPosition, scene.viewport);
+			scene.animatedCats.set(member.userId, newAnimatedCat);
 			scene.layers.sort?.addChild(body);
 			scene.layers.effects?.addChild(label);
 			return;
@@ -987,6 +1055,7 @@ const animateSceneCats = (scene: RoomScene, assets: RoomAssets, displayedPositio
 			movementPlan.stepIndex += 1;
 		}
 		positionCat(animatedCat, nextPosition, scene.viewport);
+		updateCatJump(animatedCat, deltaMS, scene.viewport);
 		displayedPositions.set(userId, nextPosition);
 	});
 	updateConditionalObjectOcclusion(scene, displayedPositions);
@@ -1059,7 +1128,7 @@ const RoomCanvasDebugPanel = ({
 	);
 };
 
-export const RoomCanvas = ({ roomState, currentUserId, onMoveCat, onReady }: RoomCanvasProps) => {
+export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, onMoveCat, onJumpCat, onReady }: RoomCanvasProps) => {
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const appRef = useRef<import("pixi.js").Application | null>(null);
 	const pixiRef = useRef<PixiModule | null>(null);
@@ -1068,6 +1137,7 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat, onReady }: Roo
 	const roomMapRef = useRef<RoomMap | null>(null);
 	const membersRef = useRef<RoomMember[]>([]);
 	const onMoveCatRef = useRef(onMoveCat);
+	const onJumpCatRef = useRef(onJumpCat);
 	const onReadyRef = useRef(onReady);
 	const hasReportedReadyRef = useRef(false);
 	const displayedPositionsRef = useRef(new Map<string, CanvasPosition>());
@@ -1128,6 +1198,10 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat, onReady }: Roo
 	useEffect(() => {
 		onMoveCatRef.current = onMoveCat;
 	}, [onMoveCat]);
+
+	useEffect(() => {
+		onJumpCatRef.current = onJumpCat;
+	}, [onJumpCat]);
 
 	useEffect(() => {
 		onReadyRef.current = onReady;
@@ -1288,7 +1362,7 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat, onReady }: Roo
 			occlusionTileSignature: "",
 		};
 		sceneRef.current = scene;
-		syncSceneMembers(Pixi, assets, scene, membersRef.current, currentUserId, displayedPositionsRef.current, catAnimationStateRef.current);
+		syncSceneMembers(Pixi, assets, scene, membersRef.current, currentUserId, () => onJumpCatRef.current(), displayedPositionsRef.current, catAnimationStateRef.current);
 		if (!hasReportedReadyRef.current) {
 			hasReportedReadyRef.current = true;
 			onReadyRef.current?.();
@@ -1339,8 +1413,21 @@ export const RoomCanvas = ({ roomState, currentUserId, onMoveCat, onReady }: Roo
 			return;
 		}
 
-		syncSceneMembers(Pixi, assets, scene, members, currentUserId, displayedPositionsRef.current, catAnimationStateRef.current);
+		syncSceneMembers(Pixi, assets, scene, members, currentUserId, () => onJumpCatRef.current(), displayedPositionsRef.current, catAnimationStateRef.current);
 	}, [currentUserId, isReady, members]);
+
+	useEffect(() => {
+		if (!catJumpEvent) {
+			return;
+		}
+
+		const animatedCat = sceneRef.current?.animatedCats.get(catJumpEvent.userId);
+		if (!animatedCat) {
+			return;
+		}
+
+		startCatJump(animatedCat);
+	}, [catJumpEvent]);
 
 	return (
 		<div className="relative h-full min-h-[520px] overflow-hidden bg-[#8cc5cf]">

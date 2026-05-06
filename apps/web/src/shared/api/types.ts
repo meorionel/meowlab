@@ -165,6 +165,12 @@ export type ServerRoomMessage =
 			payload: RoomState;
 	  }
 	| {
+			type: "cat_jump";
+			payload: {
+				userId: string;
+			};
+	  }
+	| {
 			type: "error";
 			payload?: {
 				message?: string;

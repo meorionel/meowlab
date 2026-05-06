@@ -42,6 +42,7 @@ export const RoomPage = () => {
 	const [currentUser, setCurrentUser] = useState<User | null>(null);
 	const [currentRoom, setCurrentRoom] = useState<Room | null>(null);
 	const [roomState, setRoomState] = useState<RoomState | null>(null);
+	const [catJumpEvent, setCatJumpEvent] = useState<{ userId: string; eventId: number } | null>(null);
 	const [friendsData, setFriendsData] = useState<FriendsResponse | null>(null);
 	const [isRoomDrawerOpen, setIsRoomDrawerOpen] = useState(false);
 	const [isFriendMenuOpen, setIsFriendMenuOpen] = useState(false);
@@ -76,10 +77,18 @@ export const RoomPage = () => {
 		setCurrentRoom({ id: state.roomId, ownerUserId: state.ownerUserId });
 	}, []);
 
-	const { lastError: socketError, sendCatMove } = useRoomSocket({
+	const handleCatJumpEvent = useCallback((userId: string) => {
+		setCatJumpEvent((current) => ({
+			userId,
+			eventId: (current?.eventId ?? 0) + 1,
+		}));
+	}, []);
+
+	const { lastError: socketError, sendCatMove, sendCatJump } = useRoomSocket({
 		token,
 		roomId: currentRoom?.id ?? null,
 		onRoomState: applyRoomState,
+		onCatJump: handleCatJumpEvent,
 		onAuthError: handleTokenExpired,
 	});
 
@@ -261,6 +270,14 @@ export const RoomPage = () => {
 		[currentUser, sendCatMove],
 	);
 
+	const handleJumpCat = useCallback(() => {
+		if (!currentUser) {
+			return false;
+		}
+
+		return sendCatJump();
+	}, [currentUser, sendCatJump]);
+
 	const members = roomState?.members ?? [];
 	const roomId = roomState?.roomId ?? null;
 	const isRoomCanvasReady = Boolean(roomId && readyRoomCanvasId === roomId);
@@ -284,7 +301,14 @@ export const RoomPage = () => {
 	return (
 		<main className="relative h-dvh min-h-[520px] overflow-hidden bg-[#b8e986]">
 			<motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }} className="absolute inset-0">
-				<RoomCanvas roomState={roomState} currentUserId={currentUser.id} onMoveCat={handleMoveCat} onReady={() => setReadyRoomCanvasId(roomState?.roomId ?? null)} />
+				<RoomCanvas
+					roomState={roomState}
+					currentUserId={currentUser.id}
+					catJumpEvent={catJumpEvent}
+					onMoveCat={handleMoveCat}
+					onJumpCat={handleJumpCat}
+					onReady={() => setReadyRoomCanvasId(roomState?.roomId ?? null)}
+				/>
 			</motion.section>
 
 			{isLoadingRoom ? (

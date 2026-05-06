@@ -26,6 +26,9 @@ const clientMessageSchema = z.discriminatedUnion("type", [
 			y: z.coerce.number().int().min(0).max(10000),
 		}),
 	}),
+	z.object({
+		type: z.literal("cat_jump"),
+	}),
 ]);
 
 type WsMeta = {
@@ -99,6 +102,13 @@ export function createRoomWs(jwtSecret: string, hub: RoomWebSocketHub) {
 					});
 
 					await broadcastRoomStateAndCleanup(hub, roomService, roomState);
+				}
+
+				if (message.type === "cat_jump") {
+					const removedConnections = await hub.broadcastCatJump(meta.roomId, meta.userId, data.roomConnectionId);
+					if (removedConnections.length > 0) {
+						await cleanupRemovedConnections(hub, roomService, removedConnections);
+					}
 				}
 			} catch (error) {
 				handleMessageError(ws, error);
