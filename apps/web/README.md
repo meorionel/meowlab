@@ -35,6 +35,18 @@ Route-specific components, hooks, and CSS modules are colocated inside their App
 bun --filter web dev
 ```
 
+### Local Room Debug
+
+The room route supports a development-only `roomStatus` override for checking UI states without changing backend data.
+It is enabled in `next dev` by default. To disable it while still running the dev server, set `NEXT_PUBLIC_MEOWLAB_ROOM_STATUS_DEBUG=false` and restart the web app.
+
+```js
+window.meowlabDebug.setRoomStatus("loading");
+window.meowlabDebug.clearRoomStatus();
+```
+
+You can also use `?roomStatus=loading` or set `localStorage["meowlab:roomStatus"]`. Supported values are `live`, `loading`, `room-loading`, `login`, `empty-room`, `canvas-error`, `socket-error`, `friends-loading`, `joining`, and `leaving`.
+
 ## Verification
 
 ```bash

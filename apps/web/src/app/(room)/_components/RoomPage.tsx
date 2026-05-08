@@ -2,7 +2,7 @@
 
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { getMe } from "@/shared/api/auth";
 import {
 	acceptFriendRequest,
@@ -22,6 +22,7 @@ import { FriendMenu } from "./FriendMenu";
 import { RoomCanvas } from "./RoomCanvas";
 import { RoomLoading } from "./RoomLoading";
 import { RoomToolbar } from "./RoomToolbar";
+import { useRoomDebugStatus, type RoomDebugStatus } from "../_debug/roomDebug";
 import { useRoomSocket } from "../_hooks/useRoomSocket";
 
 const getErrorMessage = (error: unknown, fallback: string) => {
@@ -36,8 +37,21 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 	return fallback;
 };
 
+const getRoomDebugError = (roomDebugStatus: RoomDebugStatus) => {
+	if (roomDebugStatus === "canvas-error") {
+		return "Debug canvas error: failed to draw room canvas.";
+	}
+
+	if (roomDebugStatus === "socket-error") {
+		return "Debug socket error: WebSocket connection error.";
+	}
+
+	return null;
+};
+
 export const RoomPage = () => {
 	const router = useRouter();
+	const roomDebugStatus = useRoomDebugStatus();
 	const [token, setToken] = useState<string | null>(null);
 	const [currentUser, setCurrentUser] = useState<User | null>(null);
 	const [currentRoom, setCurrentRoom] = useState<Room | null>(null);
@@ -126,6 +140,11 @@ export const RoomPage = () => {
 
 	useEffect(() => {
 		const restoreSession = async () => {
+			if (roomDebugStatus === "loading" || roomDebugStatus === "login") {
+				setIsBooting(false);
+				return;
+			}
+
 			const storedToken = authStorage.getToken();
 			if (!storedToken) {
 				setIsBooting(false);
@@ -155,7 +174,7 @@ export const RoomPage = () => {
 		};
 
 		void restoreSession();
-	}, [applyRoomState, clearSessionState, handleTokenExpired, router]);
+	}, [applyRoomState, clearSessionState, handleTokenExpired, roomDebugStatus, router]);
 
 	const handleJoinFriendRoom = async (roomId: string) => {
 		const nextRoomId = roomId.trim();
@@ -291,16 +310,31 @@ export const RoomPage = () => {
 		return sendCatJump();
 	}, [currentUser, sendCatJump]);
 
-	const members = roomState?.members ?? [];
-	const roomId = roomState?.roomId ?? null;
-	const isRoomCanvasReady = Boolean(roomId && readyRoomCanvasId === roomId);
-	const isLoadingRoom = isBooting || (!canvasError && !isRoomCanvasReady);
+	const displayRoomState = useMemo(() => {
+		if (roomDebugStatus === "empty-room" && roomState) {
+			return {
+				...roomState,
+				members: [],
+			};
+		}
 
-	if (isBooting) {
+		return roomState;
+	}, [roomDebugStatus, roomState]);
+
+	const members = displayRoomState?.members ?? [];
+	const roomId = displayRoomState?.roomId ?? null;
+	const isRoomCanvasReady = Boolean(roomId && readyRoomCanvasId === roomId);
+	const debugError = getRoomDebugError(roomDebugStatus);
+	const isLoadingRoom = roomDebugStatus === "room-loading" || isBooting || (!canvasError && !isRoomCanvasReady);
+	const isDebugFriendMenuOpen = roomDebugStatus === "friends-loading" || roomDebugStatus === "joining";
+	const isDebugRoomToolbarOpen =
+		roomDebugStatus === "empty-room" || roomDebugStatus === "canvas-error" || roomDebugStatus === "socket-error" || roomDebugStatus === "leaving";
+
+	if (roomDebugStatus === "loading" || isBooting) {
 		return <RoomLoading />;
 	}
 
-	if (!token || !currentUser || !currentRoom) {
+	if (roomDebugStatus === "login" || !token || !currentUser || !currentRoom) {
 		return (
 			<main className="flex min-h-dvh items-center justify-center px-4">
 				<PixelCard className="max-w-md rounded-lg p-6 text-center">
@@ -315,7 +349,7 @@ export const RoomPage = () => {
 		<main className="relative h-dvh min-h-[520px] overflow-hidden bg-[#b8e986]">
 			<motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }} className="absolute inset-0">
 				<RoomCanvas
-					roomState={roomState}
+					roomState={displayRoomState}
 					currentUserId={currentUser.id}
 					catJumpEvent={catJumpEvent}
 					onMoveCat={handleMoveCat}
@@ -357,9 +391,9 @@ export const RoomPage = () => {
 				error={friendError}
 				friendsData={friendsData}
 				isBusy={isFriendMutationPending}
-				isJoining={isJoining}
-				isLoading={isLoadingFriends}
-				isOpen={isFriendMenuOpen}
+				isJoining={isJoining || roomDebugStatus === "joining"}
+				isLoading={isLoadingFriends || roomDebugStatus === "friends-loading"}
+				isOpen={isFriendMenuOpen || isDebugFriendMenuOpen}
 				onAcceptRequest={(requestId) => runFriendMutation((authToken) => acceptFriendRequest(requestId, authToken))}
 				onAddFriend={(targetUid) => runFriendMutation((authToken) => sendFriendRequest(targetUid, authToken))}
 				onCancelRequest={(requestId) => runFriendMutation((authToken) => cancelFriendRequest(requestId, authToken))}
@@ -371,9 +405,9 @@ export const RoomPage = () => {
 
 			<RoomToolbar
 				canLeaveRoom={currentRoom.ownerUserId !== currentUser.id}
-				error={canvasError ?? socketError ?? error}
-				isOpen={isRoomDrawerOpen}
-				isLeavingRoom={isLeavingRoom}
+				error={debugError ?? canvasError ?? socketError ?? error}
+				isOpen={isRoomDrawerOpen || isDebugRoomToolbarOpen}
+				isLeavingRoom={isLeavingRoom || roomDebugStatus === "leaving"}
 				members={members}
 				onClose={() => setIsRoomDrawerOpen(false)}
 				onLeaveRoom={handleLeaveRoom}
