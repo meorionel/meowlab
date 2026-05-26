@@ -108,6 +108,58 @@ const PATH_DIRECTIONS: TilePosition[] = [
 	{ row: 0, column: 1 },
 ];
 
+type AStarNode = {
+	tile: TilePosition;
+	g: number;
+	h: number;
+	f: number;
+};
+
+const heapifyUp = (heap: AStarNode[], index: number) => {
+	while (index > 0) {
+		const parentIndex = ((index - 1) / 2) | 0;
+		if (heap[parentIndex]!.f <= heap[index]!.f) break;
+		[heap[parentIndex], heap[index]] = [heap[index]!, heap[parentIndex]!];
+		index = parentIndex;
+	}
+};
+
+const heapifyDown = (heap: AStarNode[]) => {
+	let index = 0;
+	const size = heap.length;
+	while (true) {
+		const left = 2 * index + 1;
+		const right = 2 * index + 2;
+		let smallest = index;
+
+		if (left < size && heap[left]!.f < heap[smallest]!.f) smallest = left;
+		if (right < size && heap[right]!.f < heap[smallest]!.f) smallest = right;
+		if (smallest === index) break;
+
+		[heap[index], heap[smallest]] = [heap[smallest]!, heap[index]!];
+		index = smallest;
+	}
+};
+
+const heapPush = (heap: AStarNode[], node: AStarNode) => {
+	heap.push(node);
+	heapifyUp(heap, heap.length - 1);
+};
+
+const heapPop = (heap: AStarNode[]): AStarNode | null => {
+	if (heap.length === 0) return null;
+	const top = heap[0]!;
+	const last = heap.pop()!;
+	if (heap.length > 0) {
+		heap[0] = last;
+		heapifyDown(heap);
+	}
+	return top;
+};
+
+const manhattanDistance = (a: TilePosition, b: TilePosition) =>
+	Math.abs(a.row - b.row) + Math.abs(a.column - b.column);
+
 export const getMovementPath = (map: RoomMap, start: CanvasPosition, target: CanvasPosition) => {
 	const startTile = getWorldTile(start, map);
 	const targetTile = getWorldTile(target, map);
@@ -120,39 +172,55 @@ export const getMovementPath = (map: RoomMap, start: CanvasPosition, target: Can
 		return [];
 	}
 
-	const queue: TilePosition[] = [startTile];
-	const cameFrom = new Map<string, string | null>([[getPathKey(startTile), null]]);
-	let cursor = 0;
+	const startKey = getPathKey(startTile);
+	const cameFrom = new Map<string, string | null>([[startKey, null]]);
+	const gCost = new Map<string, number>([[startKey, 0]]);
 
-	while (cursor < queue.length) {
-		const current = queue[cursor];
-		cursor += 1;
+	const openSet: AStarNode[] = [];
+	heapPush(openSet, {
+		tile: startTile,
+		g: 0,
+		h: manhattanDistance(startTile, targetTile),
+		f: manhattanDistance(startTile, targetTile),
+	});
 
-		if (!current) {
-			continue;
-		}
+	let found = false;
 
-		if (current.row === targetTile.row && current.column === targetTile.column) {
+	while (openSet.length > 0) {
+		const current = heapPop(openSet);
+		if (!current) break;
+
+		if (current.tile.row === targetTile.row && current.tile.column === targetTile.column) {
+			found = true;
 			break;
 		}
 
+		const currentKey = getPathKey(current.tile);
+
 		for (const direction of PATH_DIRECTIONS) {
-			const next = {
-				row: current.row + direction.row,
-				column: current.column + direction.column,
+			const next: TilePosition = {
+				row: current.tile.row + direction.row,
+				column: current.tile.column + direction.column,
 			};
-			const key = getPathKey(next);
-			if (cameFrom.has(key) || !isWalkableTile(map, next.row, next.column)) {
+			const nextKey = getPathKey(next);
+
+			if (!isWalkableTile(map, next.row, next.column)) {
 				continue;
 			}
 
-			cameFrom.set(key, getPathKey(current));
-			queue.push(next);
+			const tentativeG = current.g + 1;
+
+			if (tentativeG < (gCost.get(nextKey) ?? Infinity)) {
+				cameFrom.set(nextKey, currentKey);
+				gCost.set(nextKey, tentativeG);
+				const h = manhattanDistance(next, targetTile);
+				heapPush(openSet, { tile: next, g: tentativeG, h, f: tentativeG + h });
+			}
 		}
 	}
 
 	const targetKey = getPathKey(targetTile);
-	if (!cameFrom.has(targetKey)) {
+	if (!found) {
 		return [];
 	}
 

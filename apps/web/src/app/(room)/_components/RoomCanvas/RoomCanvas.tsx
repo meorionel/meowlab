@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type {
 	RoomCanvasProps,
 	CanvasPosition,
-	CatAnimationState,
 	RoomScene,
 	PixiApplication,
 	PixiModule,
@@ -15,7 +14,8 @@ import type {
 import { RoomCanvasDebugPanel, createRoomDebugSummary } from "./RoomCanvas.debug";
 import { getRoomViewport, screenToWorld, isWalkableWorldPosition, worldToScreen, getInitialDebugVisibility, persistDebugVisibility, getPixiResolution } from "./roomMapUtils";
 import { createRoomAssets, loadTexture, loadPixelFont, drawScene, safeDestroyApplication } from "./roomScene";
-import { startCatJump, syncSceneMembers, animateSceneCats } from "./catAnimation";
+import { syncSceneMembers, animateSceneCats } from "./catAnimation";
+import { triggerCatJump } from "./CatFSM";
 
 export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, pomodoroTimerStates, pomodoroCompleteEvent, onMoveCat, onJumpCat, onReady, onError }: RoomCanvasProps) => {
 	const containerRef = useRef<HTMLDivElement | null>(null);
@@ -31,7 +31,6 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, pomodoroTim
 	const onErrorRef = useRef(onError);
 	const hasReportedReadyRef = useRef(false);
 	const displayedPositionsRef = useRef(new Map<string, CanvasPosition>());
-	const catAnimationStateRef = useRef(new Map<string, CatAnimationState>());
 	const countdownContainerRef = useRef<HTMLDivElement | null>(null);
 	const countdownElementsRef = useRef(new Map<string, HTMLDivElement>());
 	const countdownScreenPositionsRef = useRef(new Map<string, { x: number; y: number }>());
@@ -242,7 +241,6 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, pomodoroTim
 		});
 		sceneRef.current = null;
 		displayedPositionsRef.current.clear();
-		catAnimationStateRef.current.clear();
 
 		if (!sceneMap || !roomMapKey || !roomId) {
 			if (isDebugVisibleRef.current) {
@@ -282,7 +280,7 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, pomodoroTim
 				occlusionTileSignature: "",
 			};
 			sceneRef.current = scene;
-			syncSceneMembers(Pixi, assets, scene, membersRef.current, currentUserId, () => onJumpCatRef.current(), displayedPositionsRef.current, catAnimationStateRef.current);
+			syncSceneMembers(Pixi, assets, scene, membersRef.current, currentUserId, () => onJumpCatRef.current(), displayedPositionsRef.current);
 			if (!hasReportedReadyRef.current) {
 				hasReportedReadyRef.current = true;
 				onReadyRef.current?.(roomId);
@@ -363,7 +361,7 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, pomodoroTim
 			return;
 		}
 
-		syncSceneMembers(Pixi, assets, scene, members, currentUserId, () => onJumpCatRef.current(), displayedPositionsRef.current, catAnimationStateRef.current);
+		syncSceneMembers(Pixi, assets, scene, members, currentUserId, () => onJumpCatRef.current(), displayedPositionsRef.current);
 	}, [currentUserId, isReady, members]);
 
 	useEffect(() => {
@@ -376,7 +374,7 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, pomodoroTim
 			return;
 		}
 
-		startCatJump(animatedCat);
+		triggerCatJump(animatedCat.fsm);
 	}, [catJumpEvent]);
 
 	useEffect(() => {
@@ -389,8 +387,8 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, pomodoroTim
 			return;
 		}
 
-		animatedCat.pomodoroDoubleJump = true;
-		startCatJump(animatedCat);
+		animatedCat.fsm.pomodoroDoubleJump = true;
+		triggerCatJump(animatedCat.fsm);
 	}, [pomodoroCompleteEvent]);
 
 	useEffect(() => {

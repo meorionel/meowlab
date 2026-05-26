@@ -1,46 +1,26 @@
-import type { RoomMap, RoomMember } from "@/shared/api/types";
+import type { RoomMember } from "@/shared/api/types";
 import type {
 	PixiModule,
 	PixiEventTarget,
 	AnimatedCat,
-	CatAnimationState,
-	CatMovementPlan,
 	RoomScene,
 	RoomAssets,
-	CatDirection,
-	CatAction,
 	CanvasPosition,
 	RoomViewport,
 } from "./RoomCanvas.types";
 import {
-	CAT_MOVE_SPEED,
-	CAT_JUMP_DURATION_MS,
-	CAT_JUMP_HEIGHT,
-	WALK_FRAME_MS,
-	IDLE_FRAME_MS,
 	CAT_LABEL_Y,
-    CONDITIONAL_OBJECT_ALPHA,
+	CONDITIONAL_OBJECT_ALPHA,
 } from "./RoomCanvas.types";
 import {
 	getPositionKey,
-	getMovementPath,
 	getWorldTile,
 	getTileKey,
-	getDirectionFromDelta,
-	moveToward,
 	worldToScreen,
 	getMemberPosition,
 } from "./roomMapUtils";
 import { safeDestroyDisplayObject, drawCat } from "./roomScene";
-
-// —— 猫动画状态 ——
-
-export const getInitialCatAnimation = (): CatAnimationState => ({
-	direction: "south",
-	action: "idle",
-	frameIndex: 0,
-	frameTimer: 0,
-});
+import { createCatFSM, triggerCatJump, tickCatFSM } from "./CatFSM";
 
 // —— 猫定位 ——
 
@@ -54,50 +34,13 @@ export const positionCat = (animatedCat: Pick<AnimatedCat, "body" | "label">, po
 
 // —— 猫跳跃 ——
 
-export const startCatJump = (animatedCat: AnimatedCat) => {
-	if (animatedCat.jump) {
-		return;
-	}
-
-	animatedCat.jump = { elapsedMS: 0 };
-};
-
 export const requestCatJump = (animatedCat: AnimatedCat, onJumpCat: () => boolean) => {
-	if (!animatedCat.isOwnCat || animatedCat.jump) {
+	if (!animatedCat.isOwnCat || animatedCat.fsm.state === "jumping") {
 		return;
 	}
 
-	startCatJump(animatedCat);
+	triggerCatJump(animatedCat.fsm);
 	onJumpCat();
-};
-
-export const updateCatJump = (animatedCat: AnimatedCat, deltaMS: number, viewport: RoomViewport) => {
-	if (!animatedCat.jump) {
-		animatedCat.sprite.y = 0;
-		animatedCat.shadow.alpha = 1;
-		animatedCat.shadow.scale.set(1);
-		return;
-	}
-
-	animatedCat.jump.elapsedMS += deltaMS;
-	const progress = Math.min(1, animatedCat.jump.elapsedMS / CAT_JUMP_DURATION_MS);
-	const arc = Math.sin(progress * Math.PI);
-	animatedCat.sprite.y = -Math.round(CAT_JUMP_HEIGHT * viewport.scale * arc);
-	animatedCat.shadow.alpha = 1 - arc * 0.35;
-	animatedCat.shadow.scale.set(1 - arc * 0.22, 1 - arc * 0.14);
-
-	if (progress >= 1) {
-		if (animatedCat.pomodoroDoubleJump) {
-			animatedCat.pomodoroDoubleJump = false;
-			animatedCat.jump = { elapsedMS: 0 };
-			return;
-		}
-
-		animatedCat.jump = null;
-		animatedCat.sprite.y = 0;
-		animatedCat.shadow.alpha = 1;
-		animatedCat.shadow.scale.set(1);
-	}
 };
 
 // —— 条件遮挡 ——
@@ -135,26 +78,6 @@ const updateConditionalObjectOcclusion = (scene: RoomScene, displayedPositions: 
 	});
 };
 
-// —— 移动计划 ——
-
-const getCatMovementPlan = (
-	map: RoomMap,
-	displayedPosition: CanvasPosition,
-	target: CanvasPosition,
-	currentPlan: CatMovementPlan | null,
-): CatMovementPlan => {
-	const targetKey = getPositionKey(target);
-	if (currentPlan?.targetKey === targetKey) {
-		return currentPlan;
-	}
-
-	return {
-		targetKey,
-		steps: getMovementPath(map, displayedPosition, target),
-		stepIndex: 0,
-	};
-};
-
 // —— 猫销毁 ——
 
 const destroyAnimatedCat = (scene: RoomScene, animatedCat: AnimatedCat) => {
@@ -187,7 +110,6 @@ export const syncSceneMembers = (
 	currentUserId: string,
 	onJumpCat: () => boolean,
 	displayedPositions: Map<string, CanvasPosition>,
-	catAnimationStates: Map<string, CatAnimationState>,
 ) => {
 	const activeUserIds = new Set(members.map((member) => member.userId));
 	for (const [userId, animatedCat] of scene.animatedCats) {
@@ -195,7 +117,6 @@ export const syncSceneMembers = (
 			destroyAnimatedCat(scene, animatedCat);
 			scene.animatedCats.delete(userId);
 			displayedPositions.delete(userId);
-			catAnimationStates.delete(userId);
 		}
 	}
 
@@ -210,14 +131,12 @@ export const syncSceneMembers = (
 			animatedCat = undefined;
 		}
 
-		const animation = catAnimationStates.get(member.userId) ?? getInitialCatAnimation();
-		catAnimationStates.set(member.userId, animation);
-
 		if (!animatedCat) {
+			const fsm = createCatFSM();
 			const { body, shadow, sprite, label } = drawCat(
 				Pixi,
 				member,
-				assets.catFrames[animation.direction][animation.action][animation.frameIndex],
+				assets.catFrames[fsm.direction]["idle"][fsm.frameIndex],
 				isOwnCat,
 				scene.viewport.scale,
 			);
@@ -230,10 +149,7 @@ export const syncSceneMembers = (
 				sprite,
 				label,
 				target,
-				animation,
-				movementPlan: null,
-				jump: null,
-				pomodoroDoubleJump: false,
+				fsm,
 				isOwnCat,
 			};
 			if (isOwnCat) {
@@ -250,10 +166,9 @@ export const syncSceneMembers = (
 		}
 
 		if (getPositionKey(animatedCat.target) !== getPositionKey(target)) {
-			animatedCat.movementPlan = null;
+			animatedCat.fsm.movementPlan = null;
 		}
 		animatedCat.target = target;
-		animatedCat.animation = animation;
 		const nextLabel = member.cat.name || member.uid;
 		if (animatedCat.label.text !== nextLabel) {
 			animatedCat.label.text = nextLabel;
@@ -266,44 +181,12 @@ export const syncSceneMembers = (
 // —— 动画循环 ——
 
 export const animateSceneCats = (scene: RoomScene, assets: RoomAssets, displayedPositions: Map<string, CanvasPosition>, deltaMS: number) => {
-	const maxDistance = (CAT_MOVE_SPEED * deltaMS) / 1000;
 	scene.animatedCats.forEach((animatedCat) => {
 		try {
-			const { userId, sprite, target, animation } = animatedCat;
-			const displayedPosition = displayedPositions.get(userId) ?? target;
-			const movementPlan = getCatMovementPlan(scene.roomMap, displayedPosition, target, animatedCat.movementPlan);
-			animatedCat.movementPlan = movementPlan;
-
-			const movementTarget = movementPlan.steps[movementPlan.stepIndex] ?? displayedPosition;
-			const dx = movementTarget.x - displayedPosition.x;
-			const dy = movementTarget.y - displayedPosition.y;
-			const hasMovementStep = movementPlan.stepIndex < movementPlan.steps.length;
-			const isMoving = hasMovementStep && (Math.abs(dx) >= 0.6 || Math.abs(dy) >= 0.6);
-			const nextAction: CatAction = isMoving ? "walk" : "idle";
-			const nextDirection = isMoving ? getDirectionFromDelta(dx, dy, animation.direction) : animation.direction;
-
-			if (animation.action !== nextAction || animation.direction !== nextDirection) {
-				animation.action = nextAction;
-				animation.direction = nextDirection;
-				animation.frameIndex = 0;
-				animation.frameTimer = 0;
-			}
-
-			animation.frameTimer += deltaMS;
-			const frameMS = animation.action === "walk" ? WALK_FRAME_MS : IDLE_FRAME_MS;
-			if (animation.frameTimer >= frameMS) {
-				animation.frameTimer %= frameMS;
-				animation.frameIndex = (animation.frameIndex + 1) % 2;
-			}
-			sprite.texture = assets.catFrames[animation.direction][animation.action][animation.frameIndex];
-
-			const nextPosition = hasMovementStep ? moveToward(displayedPosition, movementTarget, maxDistance) : displayedPosition;
-			if (hasMovementStep && nextPosition.x === movementTarget.x && nextPosition.y === movementTarget.y) {
-				movementPlan.stepIndex += 1;
-			}
+			const displayedPosition = displayedPositions.get(animatedCat.userId) ?? animatedCat.target;
+			const nextPosition = tickCatFSM(animatedCat, scene, assets, displayedPosition, deltaMS);
 			positionCat(animatedCat, nextPosition, scene.viewport);
-			updateCatJump(animatedCat, deltaMS, scene.viewport);
-			displayedPositions.set(userId, nextPosition);
+			displayedPositions.set(animatedCat.userId, nextPosition);
 		} catch {
 			// Ignore errors during animation (e.g. Pixi internal state during HMR)
 		}

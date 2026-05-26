@@ -1,5 +1,7 @@
 import type { RoomMap, RoomMember, RoomObjectInstance, RoomObjectPart, RoomRenderLayer, RoomState } from "@/shared/api/types";
+import type { CatFSMState, CatFSMData } from "./CatFSM";
 
+export type { CatFSMState, CatFSMData };
 export type PixiModule = typeof import("pixi.js");
 export type PixiApplication = import("pixi.js").Application;
 export type PixiContainer = import("pixi.js").Container;
@@ -35,21 +37,11 @@ export type RoomViewport = {
 
 export type CatDirection = "south" | "north" | "west" | "east";
 export type CatAction = "idle" | "walk";
-export type CatAnimationState = {
-	direction: CatDirection;
-	action: CatAction;
-	frameIndex: number;
-	frameTimer: number;
-};
 
 export type CatMovementPlan = {
 	targetKey: string;
 	steps: CanvasPosition[];
 	stepIndex: number;
-};
-
-export type CatJumpState = {
-	elapsedMS: number;
 };
 
 export type RoomAssets = {
@@ -68,10 +60,7 @@ export type AnimatedCat = {
 	sprite: PixiSprite;
 	label: PixiText;
 	target: CanvasPosition;
-	animation: CatAnimationState;
-	movementPlan: CatMovementPlan | null;
-	jump: CatJumpState | null;
-	pomodoroDoubleJump: boolean;
+	fsm: CatFSMData;
 	isOwnCat: boolean;
 };
 
@@ -177,7 +166,7 @@ export const PIXEL_FONT_FAMILY = "BoutiqueBitmap9x9 1.6 R";
 
 // —— 动画换帧间隔, 数值越小动画越快. ——
 export const IDLE_FRAME_MS = 420;
-export const WALK_FRAME_MS = 180;
+export const WALK_FRAME_MS = 260;
 export const CAT_JUMP_DURATION_MS = 420;
 export const CAT_JUMP_HEIGHT = 24;
 export const CAT_CLICK_HIT_WIDTH = 34;
