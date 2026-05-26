@@ -20,7 +20,7 @@ import { authStorage } from "@/shared/storage/authStorage";
 
 import { FriendMenu } from "./FriendMenu";
 import { PomodoroMenu } from "./PomodoroMenu";
-import { RoomCanvas } from "./RoomCanvas";
+import { RoomCanvas } from "./RoomCanvas/RoomCanvas";
 import { RoomLoading } from "./RoomLoading";
 import { RoomToolbar } from "./RoomToolbar";
 import { useRoomDebugStatus, type RoomDebugStatus } from "../_debug/roomDebug";
