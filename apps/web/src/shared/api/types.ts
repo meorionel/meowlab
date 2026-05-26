@@ -159,6 +159,12 @@ export type FriendsResponse = {
 	outgoingRequests: FriendRequestSummary[];
 };
 
+export type PomodoroTimerState = {
+	userId: string;
+	remainingSeconds: number;
+	totalSeconds: number;
+};
+
 export type ServerRoomMessage =
 	| {
 			type: "room_state";
@@ -166,6 +172,22 @@ export type ServerRoomMessage =
 	  }
 	| {
 			type: "cat_jump";
+			payload: {
+				userId: string;
+			};
+	  }
+	| {
+			type: "pomodoro_timer";
+			payload: PomodoroTimerState;
+	  }
+	| {
+			type: "pomodoro_complete";
+			payload: {
+				userId: string;
+			};
+	  }
+	| {
+			type: "pomodoro_stop";
 			payload: {
 				userId: string;
 			};

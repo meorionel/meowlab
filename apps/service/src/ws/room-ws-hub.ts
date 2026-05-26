@@ -20,9 +20,20 @@ type ConnectionRecord = {
 	lastSeenAt: number;
 };
 
+export type PomodoroTimerInstanceState = {
+	userId: string;
+	roomId: string;
+	endTime: number;
+	durationMinutes: number;
+	startedAt: number;
+	syncInterval: ReturnType<typeof setInterval>;
+	completionTimeout: ReturnType<typeof setTimeout>;
+};
+
 export class RoomWebSocketHub {
 	private readonly rooms = new Map<string, Set<string>>();
 	private readonly connections = new Map<string, ConnectionRecord>();
+	private readonly pomodoroTimers = new Map<string, PomodoroTimerInstanceState>();
 
 	add(connectionId: string, socket: RoomSocket, meta: ConnectionMeta) {
 		const removedConnections = this.closeOtherUserSockets(meta.userId);
@@ -137,6 +148,48 @@ export class RoomWebSocketHub {
 			},
 			{ excludeConnectionId },
 		);
+	}
+
+	setPomodoroTimer(instance: PomodoroTimerInstanceState) {
+		this.clearPomodoroTimer(instance.userId);
+		this.pomodoroTimers.set(instance.userId, instance);
+	}
+
+	getPomodoroTimer(userId: string) {
+		return this.pomodoroTimers.get(userId);
+	}
+
+	clearPomodoroTimer(userId: string) {
+		const timer = this.pomodoroTimers.get(userId);
+		if (!timer) {
+			return false;
+		}
+
+		clearInterval(timer.syncInterval);
+		clearTimeout(timer.completionTimeout);
+		this.pomodoroTimers.delete(userId);
+		return true;
+	}
+
+	async broadcastPomodoroTimer(userId: string, roomId: string, remainingSeconds: number, totalSeconds: number) {
+		return this.broadcast(roomId, {
+			type: "pomodoro_timer",
+			payload: { userId, remainingSeconds, totalSeconds },
+		});
+	}
+
+	async broadcastPomodoroComplete(roomId: string, userId: string) {
+		return this.broadcast(roomId, {
+			type: "pomodoro_complete",
+			payload: { userId },
+		});
+	}
+
+	async broadcastPomodoroStop(roomId: string, userId: string) {
+		return this.broadcast(roomId, {
+			type: "pomodoro_stop",
+			payload: { userId },
+		});
 	}
 
 	replaceUserSession(userId: string, excludeConnectionId?: string) {

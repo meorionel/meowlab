@@ -2,13 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { env } from "@/config/env";
-import type { RoomSocketStatus, RoomState, ServerRoomMessage } from "@/shared/api/types";
+import type { PomodoroTimerState, RoomSocketStatus, RoomState, ServerRoomMessage } from "@/shared/api/types";
 
 type UseRoomSocketOptions = {
 	token: string | null;
 	roomId: string | null;
 	onRoomState: (state: RoomState) => void;
 	onCatJump?: (userId: string) => void;
+	onPomodoroTimer?: (state: PomodoroTimerState) => void;
+	onPomodoroComplete?: (userId: string) => void;
+	onPomodoroStop?: (userId: string) => void;
 	onAuthError?: () => void;
 	onSessionReplaced?: (message?: string) => void;
 };
@@ -16,7 +19,7 @@ type UseRoomSocketOptions = {
 const SESSION_REPLACED_CLOSE_CODE = 4001;
 const SESSION_REPLACED_CLOSE_REASON = "SESSION_REPLACED";
 
-export const useRoomSocket = ({ token, roomId, onRoomState, onCatJump, onAuthError, onSessionReplaced }: UseRoomSocketOptions) => {
+export const useRoomSocket = ({ token, roomId, onRoomState, onCatJump, onPomodoroTimer, onPomodoroComplete, onPomodoroStop, onAuthError, onSessionReplaced }: UseRoomSocketOptions) => {
 	const socketRef = useRef<WebSocket | null>(null);
 	const reconnectTimerRef = useRef<number | null>(null);
 	const heartbeatTimerRef = useRef<number | null>(null);
@@ -26,6 +29,9 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onCatJump, onAuthErr
 	const isRoomSocketReadyRef = useRef(false);
 	const onRoomStateRef = useRef(onRoomState);
 	const onCatJumpRef = useRef(onCatJump);
+	const onPomodoroTimerRef = useRef(onPomodoroTimer);
+	const onPomodoroCompleteRef = useRef(onPomodoroComplete);
+	const onPomodoroStopRef = useRef(onPomodoroStop);
 	const onAuthErrorRef = useRef(onAuthError);
 	const onSessionReplacedRef = useRef(onSessionReplaced);
 	const [status, setStatus] = useState<RoomSocketStatus>("disconnected");
@@ -38,6 +44,18 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onCatJump, onAuthErr
 	useEffect(() => {
 		onCatJumpRef.current = onCatJump;
 	}, [onCatJump]);
+
+	useEffect(() => {
+		onPomodoroTimerRef.current = onPomodoroTimer;
+	}, [onPomodoroTimer]);
+
+	useEffect(() => {
+		onPomodoroCompleteRef.current = onPomodoroComplete;
+	}, [onPomodoroComplete]);
+
+	useEffect(() => {
+		onPomodoroStopRef.current = onPomodoroStop;
+	}, [onPomodoroStop]);
 
 	useEffect(() => {
 		onAuthErrorRef.current = onAuthError;
@@ -123,6 +141,21 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onCatJump, onAuthErr
 
 					if (message.type === "cat_jump") {
 						onCatJumpRef.current?.(message.payload.userId);
+						return;
+					}
+
+					if (message.type === "pomodoro_timer") {
+						onPomodoroTimerRef.current?.(message.payload);
+						return;
+					}
+
+					if (message.type === "pomodoro_complete") {
+						onPomodoroCompleteRef.current?.(message.payload.userId);
+						return;
+					}
+
+					if (message.type === "pomodoro_stop") {
+						onPomodoroStopRef.current?.(message.payload.userId);
 						return;
 					}
 
@@ -243,11 +276,47 @@ export const useRoomSocket = ({ token, roomId, onRoomState, onCatJump, onAuthErr
 		return true;
 	}, []);
 
+	const sendPomodoroStart = useCallback((durationMinutes: number) => {
+		const socket = socketRef.current;
+		if (!socket || socket.readyState !== WebSocket.OPEN || !isRoomSocketReadyRef.current) {
+			return false;
+		}
+
+		try {
+			socket.send(JSON.stringify({ type: "pomodoro_start", payload: { durationMinutes } }));
+		} catch {
+			setLastError("WebSocket send failed");
+			socket.close();
+			return false;
+		}
+
+		return true;
+	}, []);
+
+	const sendPomodoroStop = useCallback(() => {
+		const socket = socketRef.current;
+		if (!socket || socket.readyState !== WebSocket.OPEN || !isRoomSocketReadyRef.current) {
+			return false;
+		}
+
+		try {
+			socket.send(JSON.stringify({ type: "pomodoro_stop" }));
+		} catch {
+			setLastError("WebSocket send failed");
+			socket.close();
+			return false;
+		}
+
+		return true;
+	}, []);
+
 	return {
 		status,
 		lastError,
 		sendCatMove,
 		sendCatJump,
+		sendPomodoroStart,
+		sendPomodoroStop,
 	};
 };
 

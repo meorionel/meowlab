@@ -74,6 +74,7 @@ type AnimatedCat = {
 	animation: CatAnimationState;
 	movementPlan: CatMovementPlan | null;
 	jump: CatJumpState | null;
+	pomodoroDoubleJump: boolean;
 	isOwnCat: boolean;
 };
 
@@ -114,10 +115,17 @@ type RoomScene = {
 	occlusionTileSignature: string;
 };
 
+type PomodoroTimerDisplayState = {
+	remainingSeconds: number;
+	totalSeconds: number;
+};
+
 type RoomCanvasProps = {
 	roomState: RoomState | null;
 	currentUserId: string;
 	catJumpEvent: { userId: string; eventId: number } | null;
+	pomodoroTimerStates: Map<string, PomodoroTimerDisplayState>;
+	pomodoroCompleteEvent: { userId: string; eventId: number } | null;
 	onMoveCat: (x: number, y: number) => void;
 	onJumpCat: () => boolean;
 	onReady?: (roomId: string) => void;
@@ -795,20 +803,13 @@ const safeDestroyApplication = (app: PixiApplication) => {
 	} catch {}
 
 	try {
-		destroyPixiChildren(app.stage.removeChildren());
-	} catch {}
-
-	try {
-		app.destroy({ removeView: true }, false);
+		// Let app.destroy handle children cleanup to avoid TexturePool corruption
+		app.destroy({ removeView: true }, { children: true });
 	} catch {
-		canvas.parentElement?.removeChild(canvas);
+		try {
+			canvas.parentElement?.removeChild(canvas);
+		} catch {}
 	}
-};
-
-const destroyPixiChildren = (children: PixiDisplayObject[]) => {
-	children.forEach((child) => {
-		safeDestroyDisplayObject(child, { children: true });
-	});
 };
 
 const getInitialCatAnimation = (): CatAnimationState => ({
@@ -859,6 +860,12 @@ const updateCatJump = (animatedCat: AnimatedCat, deltaMS: number, viewport: Room
 	animatedCat.shadow.scale.set(1 - arc * 0.22, 1 - arc * 0.14);
 
 	if (progress >= 1) {
+		if (animatedCat.pomodoroDoubleJump) {
+			animatedCat.pomodoroDoubleJump = false;
+			animatedCat.jump = { elapsedMS: 0 };
+			return;
+		}
+
 		animatedCat.jump = null;
 		animatedCat.sprite.y = 0;
 		animatedCat.shadow.alpha = 1;
@@ -991,6 +998,7 @@ const syncSceneMembers = (
 				animation,
 				movementPlan: null,
 				jump: null,
+				pomodoroDoubleJump: false,
 				isOwnCat,
 			};
 			if (isOwnCat) {
@@ -1023,41 +1031,45 @@ const syncSceneMembers = (
 const animateSceneCats = (scene: RoomScene, assets: RoomAssets, displayedPositions: Map<string, CanvasPosition>, deltaMS: number) => {
 	const maxDistance = (CAT_MOVE_SPEED * deltaMS) / 1000;
 	scene.animatedCats.forEach((animatedCat) => {
-		const { userId, sprite, target, animation } = animatedCat;
-		const displayedPosition = displayedPositions.get(userId) ?? target;
-		const movementPlan = getCatMovementPlan(scene.roomMap, displayedPosition, target, animatedCat.movementPlan);
-		animatedCat.movementPlan = movementPlan;
+		try {
+			const { userId, sprite, target, animation } = animatedCat;
+			const displayedPosition = displayedPositions.get(userId) ?? target;
+			const movementPlan = getCatMovementPlan(scene.roomMap, displayedPosition, target, animatedCat.movementPlan);
+			animatedCat.movementPlan = movementPlan;
 
-		const movementTarget = movementPlan.steps[movementPlan.stepIndex] ?? displayedPosition;
-		const dx = movementTarget.x - displayedPosition.x;
-		const dy = movementTarget.y - displayedPosition.y;
-		const hasMovementStep = movementPlan.stepIndex < movementPlan.steps.length;
-		const isMoving = hasMovementStep && (Math.abs(dx) >= 0.6 || Math.abs(dy) >= 0.6);
-		const nextAction: CatAction = isMoving ? "walk" : "idle";
-		const nextDirection = isMoving ? getDirectionFromDelta(dx, dy, animation.direction) : animation.direction;
+			const movementTarget = movementPlan.steps[movementPlan.stepIndex] ?? displayedPosition;
+			const dx = movementTarget.x - displayedPosition.x;
+			const dy = movementTarget.y - displayedPosition.y;
+			const hasMovementStep = movementPlan.stepIndex < movementPlan.steps.length;
+			const isMoving = hasMovementStep && (Math.abs(dx) >= 0.6 || Math.abs(dy) >= 0.6);
+			const nextAction: CatAction = isMoving ? "walk" : "idle";
+			const nextDirection = isMoving ? getDirectionFromDelta(dx, dy, animation.direction) : animation.direction;
 
-		if (animation.action !== nextAction || animation.direction !== nextDirection) {
-			animation.action = nextAction;
-			animation.direction = nextDirection;
-			animation.frameIndex = 0;
-			animation.frameTimer = 0;
+			if (animation.action !== nextAction || animation.direction !== nextDirection) {
+				animation.action = nextAction;
+				animation.direction = nextDirection;
+				animation.frameIndex = 0;
+				animation.frameTimer = 0;
+			}
+
+			animation.frameTimer += deltaMS;
+			const frameMS = animation.action === "walk" ? WALK_FRAME_MS : IDLE_FRAME_MS;
+			if (animation.frameTimer >= frameMS) {
+				animation.frameTimer %= frameMS;
+				animation.frameIndex = (animation.frameIndex + 1) % 2;
+			}
+			sprite.texture = assets.catFrames[animation.direction][animation.action][animation.frameIndex];
+
+			const nextPosition = hasMovementStep ? moveToward(displayedPosition, movementTarget, maxDistance) : displayedPosition;
+			if (hasMovementStep && nextPosition.x === movementTarget.x && nextPosition.y === movementTarget.y) {
+				movementPlan.stepIndex += 1;
+			}
+			positionCat(animatedCat, nextPosition, scene.viewport);
+			updateCatJump(animatedCat, deltaMS, scene.viewport);
+			displayedPositions.set(userId, nextPosition);
+		} catch {
+			// Ignore errors during animation (e.g. Pixi internal state during HMR)
 		}
-
-		animation.frameTimer += deltaMS;
-		const frameMS = animation.action === "walk" ? WALK_FRAME_MS : IDLE_FRAME_MS;
-		if (animation.frameTimer >= frameMS) {
-			animation.frameTimer %= frameMS;
-			animation.frameIndex = (animation.frameIndex + 1) % 2;
-		}
-		sprite.texture = assets.catFrames[animation.direction][animation.action][animation.frameIndex];
-
-		const nextPosition = hasMovementStep ? moveToward(displayedPosition, movementTarget, maxDistance) : displayedPosition;
-		if (hasMovementStep && nextPosition.x === movementTarget.x && nextPosition.y === movementTarget.y) {
-			movementPlan.stepIndex += 1;
-		}
-		positionCat(animatedCat, nextPosition, scene.viewport);
-		updateCatJump(animatedCat, deltaMS, scene.viewport);
-		displayedPositions.set(userId, nextPosition);
 	});
 	updateConditionalObjectOcclusion(scene, displayedPositions);
 };
@@ -1129,7 +1141,7 @@ const RoomCanvasDebugPanel = ({
 	);
 };
 
-export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, onMoveCat, onJumpCat, onReady, onError }: RoomCanvasProps) => {
+export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, pomodoroTimerStates, pomodoroCompleteEvent, onMoveCat, onJumpCat, onReady, onError }: RoomCanvasProps) => {
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const appRef = useRef<import("pixi.js").Application | null>(null);
 	const pixiRef = useRef<PixiModule | null>(null);
@@ -1144,6 +1156,9 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, onMoveCat, 
 	const hasReportedReadyRef = useRef(false);
 	const displayedPositionsRef = useRef(new Map<string, CanvasPosition>());
 	const catAnimationStateRef = useRef(new Map<string, CatAnimationState>());
+	const countdownContainerRef = useRef<HTMLDivElement | null>(null);
+	const countdownElementsRef = useRef(new Map<string, HTMLDivElement>());
+	const countdownScreenPositionsRef = useRef(new Map<string, { x: number; y: number }>());
 	const [isReady, setIsReady] = useState(false);
 	const [canvasError, setCanvasError] = useState<string | null>(null);
 	const [isDebugVisible, setIsDebugVisible] = useState(getInitialDebugVisibility);
@@ -1342,7 +1357,13 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, onMoveCat, 
 		}
 
 		app.renderer.resize(size.width, size.height);
-		destroyPixiChildren(app.stage.removeChildren());
+		app.stage.removeChildren().forEach((child) => {
+			try {
+				if (!child.destroyed) {
+					child.destroy({ children: true });
+				}
+			} catch {}
+		});
 		sceneRef.current = null;
 		displayedPositionsRef.current.clear();
 		catAnimationStateRef.current.clear();
@@ -1402,9 +1423,33 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, onMoveCat, 
 
 			app.ticker.add(animateCats);
 
+			const positionCountdownDOM = () => {
+				const currentScene = sceneRef.current;
+				if (!currentScene) return;
+				const elementsRef = countdownElementsRef.current;
+				const viewport = currentScene.viewport;
+				currentScene.animatedCats.forEach((animatedCat, userId) => {
+					const el = elementsRef.get(userId);
+					if (!el) return;
+					const displayedPos = displayedPositionsRef.current.get(userId);
+					if (!displayedPos) return;
+					const screenPos = worldToScreen(displayedPos, viewport);
+					el.style.left = `${screenPos.x}px`;
+					el.style.top = `${screenPos.y + (-76) * viewport.scale}px`;
+				});
+			};
+			app.ticker.add(positionCountdownDOM);
+
 			const handlePointerDown = (event: PixiPointerEvent) => {
 				const currentScene = sceneRef.current;
 				if (!currentScene) {
+					return;
+				}
+
+				const elementsAtPoint = document.elementsFromPoint(event.global.x, event.global.y);
+				const canvasElement = app.canvas;
+				const isOverlayOnTop = elementsAtPoint.length > 0 && elementsAtPoint[0] !== canvasElement;
+				if (isOverlayOnTop) {
 					return;
 				}
 
@@ -1421,6 +1466,7 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, onMoveCat, 
 
 			return () => {
 				(app.ticker as PixiTicker | null)?.remove(animateCats);
+				(app.ticker as PixiTicker | null)?.remove(positionCountdownDOM);
 				stageEvents.removeEventListener("pointerdown", handlePointerDown);
 				if (sceneRef.current === scene) {
 					sceneRef.current = null;
@@ -1457,6 +1503,61 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, onMoveCat, 
 		startCatJump(animatedCat);
 	}, [catJumpEvent]);
 
+	useEffect(() => {
+		if (!pomodoroCompleteEvent) {
+			return;
+		}
+
+		const animatedCat = sceneRef.current?.animatedCats.get(pomodoroCompleteEvent.userId);
+		if (!animatedCat) {
+			return;
+		}
+
+		animatedCat.pomodoroDoubleJump = true;
+		startCatJump(animatedCat);
+	}, [pomodoroCompleteEvent]);
+
+	useEffect(() => {
+		const container = countdownContainerRef.current;
+		if (!container || !isReady) {
+			return;
+		}
+
+		const elementsRef = countdownElementsRef.current;
+		const activeUserIds = new Set(pomodoroTimerStates.keys());
+
+		// Remove DOM elements for users without timers
+		for (const [userId, el] of elementsRef) {
+			if (!activeUserIds.has(userId)) {
+				el.remove();
+				elementsRef.delete(userId);
+			}
+		}
+
+		// Create or update DOM elements for users with timers
+		for (const [userId, state] of pomodoroTimerStates) {
+			const minutes = Math.floor(state.remainingSeconds / 60);
+			const secs = state.remainingSeconds % 60;
+			const text = `${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+
+			let el = elementsRef.get(userId);
+			if (!el) {
+				el = document.createElement("div");
+				el.className = "absolute pointer-events-none text-center";
+				el.style.cssText =
+					"font-family:'BoutiqueBitmap9x9 1.6 R';font-weight:700;font-size:12px;" +
+					"color:#ffffff;text-shadow:-1.5px -1.5px 0 #6f513b,1.5px -1.5px 0 #6f513b," +
+					"-1.5px 1.5px 0 #6f513b,1.5px 1.5px 0 #6f513b;" +
+					"transform:translate(-50%,-50%);z-index:1;line-height:1;white-space:nowrap";
+				container.appendChild(el);
+				elementsRef.set(userId, el);
+			}
+			if (el.textContent !== text) {
+				el.textContent = text;
+			}
+		}
+	}, [isReady, pomodoroTimerStates]);
+
 	return (
 		<div className="relative h-full min-h-[520px] overflow-hidden bg-[#8cc5cf]">
 			<div ref={containerRef} className="absolute inset-0" />
@@ -1471,6 +1572,7 @@ export const RoomCanvas = ({ roomState, currentUserId, catJumpEvent, onMoveCat, 
 					loading...
 				</div>
 			) : null}
+			<div ref={countdownContainerRef} className="pointer-events-none absolute inset-0" />
 		</div>
 	);
 };

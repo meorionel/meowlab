@@ -2,7 +2,7 @@
 
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getMe } from "@/shared/api/auth";
 import {
 	acceptFriendRequest,
@@ -14,11 +14,12 @@ import {
 } from "@/shared/api/friends";
 import { ApiError } from "@/shared/api/http";
 import { getRoom, joinRoom, leaveRoom } from "@/shared/api/rooms";
-import type { FriendsResponse, Room, RoomState, User } from "@/shared/api/types";
+import type { FriendsResponse, PomodoroTimerState, Room, RoomState, User } from "@/shared/api/types";
 import { PixelCard, PixelIconButton, PixelTextButton } from "@/shared/components/pixel";
 import { authStorage } from "@/shared/storage/authStorage";
 
 import { FriendMenu } from "./FriendMenu";
+import { PomodoroMenu } from "./PomodoroMenu";
 import { RoomCanvas } from "./RoomCanvas";
 import { RoomLoading } from "./RoomLoading";
 import { RoomToolbar } from "./RoomToolbar";
@@ -69,6 +70,10 @@ export const RoomPage = () => {
 	const [error, setError] = useState<string | null>(null);
 	const [canvasError, setCanvasError] = useState<string | null>(null);
 	const [friendError, setFriendError] = useState<string | null>(null);
+	const [isPomodoroMenuOpen, setIsPomodoroMenuOpen] = useState(false);
+	const [pomodoroTimerStates, setPomodoroTimerStates] = useState<Map<string, { remainingSeconds: number; totalSeconds: number }>>(new Map());
+	const [pomodoroCompleteEvent, setPomodoroCompleteEvent] = useState<{ userId: string; eventId: number } | null>(null);
+	const pomodoroTimerStatesRef = useRef(pomodoroTimerStates);
 
 	const clearSessionState = useCallback(() => {
 		authStorage.clear();
@@ -110,11 +115,58 @@ export const RoomPage = () => {
 		}));
 	}, []);
 
-	const { lastError: socketError, sendCatMove, sendCatJump } = useRoomSocket({
+	const handlePomodoroTimer = useCallback((state: PomodoroTimerState) => {
+		if (state.remainingSeconds <= 0) {
+			// Treat 0-remaining as completion: remove timer and trigger jump
+			setPomodoroCompleteEvent((current) => ({
+				userId: state.userId,
+				eventId: (current?.eventId ?? 0) + 1,
+			}));
+			setPomodoroTimerStates((prev) => {
+				const next = new Map(prev);
+				next.delete(state.userId);
+				return next;
+			});
+			return;
+		}
+		setPomodoroTimerStates((prev) => {
+			const next = new Map(prev);
+			next.set(state.userId, {
+				remainingSeconds: state.remainingSeconds,
+				totalSeconds: state.totalSeconds,
+			});
+			return next;
+		});
+	}, []);
+
+	const handlePomodoroComplete = useCallback((userId: string) => {
+		setPomodoroCompleteEvent((current) => ({
+			userId,
+			eventId: (current?.eventId ?? 0) + 1,
+		}));
+		setPomodoroTimerStates((prev) => {
+			const next = new Map(prev);
+			next.delete(userId);
+			return next;
+		});
+	}, []);
+
+	const handlePomodoroStop = useCallback((userId: string) => {
+		setPomodoroTimerStates((prev) => {
+			const next = new Map(prev);
+			next.delete(userId);
+			return next;
+		});
+	}, []);
+
+	const { lastError: socketError, sendCatMove, sendCatJump, sendPomodoroStart, sendPomodoroStop } = useRoomSocket({
 		token,
 		roomId: currentRoom?.id ?? null,
 		onRoomState: applyRoomState,
 		onCatJump: handleCatJumpEvent,
+		onPomodoroTimer: handlePomodoroTimer,
+		onPomodoroComplete: handlePomodoroComplete,
+		onPomodoroStop: handlePomodoroStop,
 		onAuthError: handleTokenExpired,
 		onSessionReplaced: handleSessionReplaced,
 	});
@@ -238,16 +290,24 @@ export const RoomPage = () => {
 	const handleOpenRooms = () => {
 		setIsRoomDrawerOpen(true);
 		setIsFriendMenuOpen(false);
+		setIsPomodoroMenuOpen(false);
 	};
 
 	const handleOpenFriends = () => {
 		setIsFriendMenuOpen(true);
 		setIsRoomDrawerOpen(false);
+		setIsPomodoroMenuOpen(false);
 		setFriendError(null);
 
 		if (token) {
 			void loadFriendsData(token);
 		}
+	};
+
+	const handleOpenPomodoro = () => {
+		setIsPomodoroMenuOpen(true);
+		setIsFriendMenuOpen(false);
+		setIsRoomDrawerOpen(false);
 	};
 
 	const runFriendMutation = async (action: (authToken: string) => Promise<unknown>) => {
@@ -310,6 +370,45 @@ export const RoomPage = () => {
 		return sendCatJump();
 	}, [currentUser, sendCatJump]);
 
+	const handleStartPomodoro = useCallback(
+		(durationMinutes: number) => {
+			sendPomodoroStart(durationMinutes);
+		},
+		[sendPomodoroStart],
+	);
+
+	const handleStopPomodoro = useCallback(() => {
+		sendPomodoroStop();
+	}, [sendPomodoroStop]);
+
+	const isPomodoroRunning = currentUser ? pomodoroTimerStates.has(currentUser.id) : false;
+	const currentPomodoroState = currentUser ? pomodoroTimerStates.get(currentUser.id) : undefined;
+
+	useEffect(() => {
+		pomodoroTimerStatesRef.current = pomodoroTimerStates;
+	}, [pomodoroTimerStates]);
+
+	useEffect(() => {
+		const interval = setInterval(() => {
+			setPomodoroTimerStates((prev) => {
+				const next = new Map(prev);
+				let changed = false;
+				next.forEach((state, userId) => {
+					if (state.remainingSeconds > 0) {
+						next.set(userId, {
+							...state,
+							remainingSeconds: state.remainingSeconds - 1,
+						});
+						changed = true;
+					}
+				});
+				return changed ? next : prev;
+			});
+		}, 1000);
+
+		return () => clearInterval(interval);
+	}, []);
+
 	const displayRoomState = useMemo(() => {
 		if (roomDebugStatus === "empty-room" && roomState) {
 			return {
@@ -352,6 +451,8 @@ export const RoomPage = () => {
 					roomState={displayRoomState}
 					currentUserId={currentUser.id}
 					catJumpEvent={catJumpEvent}
+					pomodoroTimerStates={pomodoroTimerStates}
+					pomodoroCompleteEvent={pomodoroCompleteEvent}
 					onMoveCat={handleMoveCat}
 					onJumpCat={handleJumpCat}
 					onReady={(readyRoomId) => {
@@ -367,6 +468,14 @@ export const RoomPage = () => {
 			) : null}
 
 			<div className="absolute right-1.5 top-1.5 z-20 flex items-center sm:right-4 sm:top-4">
+				<PixelIconButton
+					type="button"
+					onClick={handleOpenPomodoro}
+					aria-label="open pomodoro"
+					spriteName="alarm_clock.png"
+					spritePath="/game/ui/button"
+					title="pomodoro"
+				/>
 				<PixelIconButton
 					type="button"
 					onClick={handleOpenFriends}
@@ -401,6 +510,16 @@ export const RoomPage = () => {
 				onDeclineRequest={(requestId) => runFriendMutation((authToken) => declineFriendRequest(requestId, authToken))}
 				onDeleteFriend={(friendUserId) => runFriendMutation((authToken) => deleteFriendApi(friendUserId, authToken))}
 				onJoinFriendRoom={handleJoinFriendRoom}
+			/>
+
+			<PomodoroMenu
+				isOpen={isPomodoroMenuOpen}
+				isRunning={isPomodoroRunning}
+				remainingSeconds={currentPomodoroState?.remainingSeconds ?? 0}
+				totalSeconds={currentPomodoroState?.totalSeconds ?? 0}
+				onClose={() => setIsPomodoroMenuOpen(false)}
+				onStart={handleStartPomodoro}
+				onStop={handleStopPomodoro}
 			/>
 
 			<RoomToolbar

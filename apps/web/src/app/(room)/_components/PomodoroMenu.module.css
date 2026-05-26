@@ -1,0 +1,178 @@
+.menuShell {
+	position: fixed;
+	top: 72px;
+	right: 12px;
+	z-index: 40;
+	width: min(380px, calc(100vw - 24px));
+	max-height: calc(100dvh - 96px);
+}
+
+.menuCard {
+	color: #6f513b;
+}
+
+.menuContent {
+	display: flex;
+	max-height: calc(100dvh - 96px);
+	min-height: 280px;
+	flex-direction: column;
+}
+
+.closeButton {
+	top: -20px;
+	right: -12px;
+}
+
+.presetGrid {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 8px;
+	margin-bottom: 14px;
+}
+
+.presetButton {
+	border: 3px solid #b78a62;
+	background: #e8d69a;
+	box-shadow: inset 0 0 0 3px rgba(255, 247, 218, 0.45);
+	color: #6f513b;
+	padding: 10px 8px;
+	font-size: 1.5rem;
+	line-height: 2rem;
+	transition:
+		filter 120ms ease,
+		transform 120ms ease;
+}
+
+.presetButton:hover {
+	filter: brightness(1.05);
+	transform: translateY(-1px);
+}
+
+.customForm {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 8px;
+	align-items: end;
+}
+
+.customInput {
+	border: 3px solid #b78a62;
+	background: #f6e0b8;
+	box-shadow: inset 0 0 0 3px rgba(255, 247, 218, 0.55);
+	width: 100%;
+	padding: 8px 12px;
+	color: #6f513b;
+	font: inherit;
+	font-size: 1.5rem;
+	line-height: 2rem;
+	outline: none;
+}
+
+.customInput::placeholder {
+	color: rgba(155, 118, 79, 0.65);
+}
+
+.customInput:focus {
+	filter: brightness(1.04);
+}
+
+.actionButton,
+.stopButton {
+	border: 3px solid #b78a62;
+	background: #e8d69a;
+	box-shadow: inset 0 0 0 3px rgba(255, 247, 218, 0.45);
+	color: #6f513b;
+	transition:
+		filter 120ms ease,
+		transform 120ms ease;
+}
+
+.actionButton {
+	padding: 8px 14px;
+	font-size: 1.5rem;
+	line-height: 2rem;
+}
+
+.stopButton {
+	margin-top: 14px;
+	padding: 10px 14px;
+	font-size: 1.625rem;
+	line-height: 2rem;
+	width: 100%;
+}
+
+.actionButton:hover:not(:disabled),
+.stopButton:hover {
+	filter: brightness(1.05);
+	transform: translateY(-1px);
+}
+
+.actionButton:disabled {
+	cursor: var(--game-cursor), not-allowed;
+	opacity: 0.65;
+}
+
+.runningSection {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+}
+
+.countdownDisplay {
+	width: 100%;
+	text-align: center;
+}
+
+.countdownTime {
+	font-size: 4rem;
+	line-height: 1;
+	color: #6f513b;
+	letter-spacing: 0.05em;
+}
+
+.progressTrack {
+	margin-top: 12px;
+	height: 8px;
+	border: 3px solid #b78a62;
+	background: #f6e0b8;
+	border-radius: 0;
+	overflow: hidden;
+}
+
+.progressFill {
+	height: 100%;
+	background: #6f513b;
+	transition: width 1s linear;
+}
+
+@media (max-width: 480px) {
+	.menuShell {
+		top: 76px;
+		right: 10px;
+		width: calc(100vw - 20px);
+		max-height: calc(100dvh - 92px);
+	}
+
+	.menuContent {
+		max-height: calc(100dvh - 92px);
+		padding: 24px 20px 20px;
+	}
+
+	.closeButton {
+		top: -18px;
+		right: -10px;
+	}
+
+	.presetGrid {
+		grid-template-columns: repeat(3, 1fr);
+		gap: 6px;
+	}
+
+	.customForm {
+		grid-template-columns: 1fr;
+	}
+
+	.countdownTime {
+		font-size: 3rem;
+	}
+}

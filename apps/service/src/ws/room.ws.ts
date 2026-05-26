@@ -29,6 +29,15 @@ const clientMessageSchema = z.discriminatedUnion("type", [
 	z.object({
 		type: z.literal("cat_jump"),
 	}),
+	z.object({
+		type: z.literal("pomodoro_start"),
+		payload: z.object({
+			durationMinutes: z.coerce.number().int().min(1).max(200),
+		}),
+	}),
+	z.object({
+		type: z.literal("pomodoro_stop"),
+	}),
 ]);
 
 type WsMeta = {
@@ -74,6 +83,14 @@ export function createRoomWs(jwtSecret: string, hub: RoomWebSocketHub) {
 				}
 
 				await broadcastRoomStateAndCleanup(hub, roomService, result.roomState);
+
+				const existingTimer = hub.getPomodoroTimer(auth.userId);
+				if (existingTimer) {
+					const elapsed = Math.floor((Date.now() - existingTimer.startedAt) / 1000);
+					const totalSeconds = existingTimer.durationMinutes * 60;
+					const remainingSeconds = Math.max(0, totalSeconds - elapsed);
+					void hub.broadcastPomodoroTimer(auth.userId, result.roomState.roomId, remainingSeconds, totalSeconds);
+				}
 			} catch (error) {
 				closeWithError(ws, error);
 			}
@@ -113,6 +130,59 @@ export function createRoomWs(jwtSecret: string, hub: RoomWebSocketHub) {
 					const removedConnections = await hub.broadcastCatJump(meta.roomId, meta.userId, data.roomConnectionId);
 					if (removedConnections.length > 0) {
 						await cleanupRemovedConnections(hub, roomService, removedConnections);
+					}
+				}
+
+				if (message.type === "pomodoro_start") {
+					hub.clearPomodoroTimer(meta.userId);
+
+					const durationMinutes = message.payload.durationMinutes;
+					const durationMS = durationMinutes * 60 * 1000;
+					const startedAt = Date.now();
+					const endTime = startedAt + durationMS;
+					const totalSeconds = durationMinutes * 60;
+
+					const completeTimer = () => {
+						if (!hub.getPomodoroTimer(meta.userId)) {
+							return; // already cleaned up by the other path
+						}
+						void hub.broadcastPomodoroComplete(meta.roomId, meta.userId);
+						hub.clearPomodoroTimer(meta.userId);
+					};
+
+					const syncInterval = setInterval(() => {
+						if (!hub.getPomodoroTimer(meta.userId)) {
+							return; // timer was already completed or stopped
+						}
+						const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+						const remainingSeconds = Math.max(0, totalSeconds - elapsed);
+
+						if (remainingSeconds <= 0) {
+							completeTimer();
+							return;
+						}
+
+						void hub.broadcastPomodoroTimer(meta.userId, meta.roomId, remainingSeconds, totalSeconds);
+					}, 60_000);
+
+					const completionTimeout = setTimeout(completeTimer, durationMS);
+
+					hub.setPomodoroTimer({
+						userId: meta.userId,
+						roomId: meta.roomId,
+						endTime,
+						durationMinutes,
+						startedAt,
+						syncInterval,
+						completionTimeout,
+					});
+
+					void hub.broadcastPomodoroTimer(meta.userId, meta.roomId, totalSeconds, totalSeconds);
+				}
+
+				if (message.type === "pomodoro_stop") {
+					if (hub.clearPomodoroTimer(meta.userId)) {
+						void hub.broadcastPomodoroStop(meta.roomId, meta.userId);
 					}
 				}
 			} catch (error) {
